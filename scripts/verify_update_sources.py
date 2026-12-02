@@ -3,7 +3,8 @@ import json, os, sys, urllib.request, hashlib
 UA = "DripLedger-Updater/1.0"
 GH_LATEST = os.environ.get(
     "GH_OVERRIDE", "https://api.github.com/repos/litong168/foldledger/releases/latest")
-GITEE_MANIFEST = "https://gitee.com/litong168/foldledger/raw/master/release/update-manifest.json"
+GITEE_MANIFEST = os.environ.get(
+    "GITEE_OVERRIDE", "https://gitee.com/litong168/foldledger/raw/master/release/update-manifest.json")
 PLATFORM = sys.argv[1] if len(sys.argv) > 1 else "windows"
 OLD_CODE = 235  # 上一版 16.7.1
 
@@ -25,28 +26,30 @@ def parse(m):
                 assets=m.get("assets") or {})
 
 result = None
-# 1) GitHub
+# 1) Gitee（主源，与 App 的 fetchFromSources 顺序一致）
 try:
-    code, body = get(GH_LATEST)
-    murl = find_asset_url(body.decode(), "update-manifest.json")
-    if not murl:
-        raise RuntimeError("GitHub latest 里没有 update-manifest.json")
-    code, mbody = get(murl)
+    code, mbody = get(GITEE_MANIFEST)
     man = parse(json.loads(mbody.decode()))
-    result = ("GitHub", man, lambda n: find_asset_url(body.decode(), n) or (_ for _ in ()).throw(RuntimeError("找不到资产 " + n)))
-    print(f"[GitHub] latest HTTP {code}, manifest {murl}")
+    if not (man["assets"] or {}).get(PLATFORM):
+        raise RuntimeError(f"清单缺少 {PLATFORM} 资产")
+    result = ("Gitee", man, lambda n: f"https://gitee.com/litong168/foldledger/raw/master/release/{n}")
+    print(f"[Gitee] manifest HTTP {code}")
 except Exception as e:
-    print(f"[GitHub] 失败 → {type(e).__name__}: {e}")
+    print(f"[Gitee] 失败 → {type(e).__name__}: {e}")
 
-# 2) Gitee 兜底
+# 2) GitHub 兜底
 if result is None:
     try:
-        code, mbody = get(GITEE_MANIFEST)
+        code, body = get(GH_LATEST)
+        murl = find_asset_url(body.decode(), "update-manifest.json")
+        if not murl:
+            raise RuntimeError("GitHub latest 里没有 update-manifest.json")
+        code, mbody = get(murl)
         man = parse(json.loads(mbody.decode()))
-        result = ("Gitee", man, lambda n: f"https://gitee.com/litong168/foldledger/raw/master/release/{n}")
-        print(f"[Gitee] manifest HTTP {code}")
+        result = ("GitHub", man, lambda n: find_asset_url(body.decode(), n) or (_ for _ in ()).throw(RuntimeError("找不到资产 " + n)))
+        print(f"[GitHub] latest HTTP {code}, manifest {murl}")
     except Exception as e:
-        print(f"[Gitee] 失败 → {type(e).__name__}: {e}")
+        print(f"[GitHub] 失败 → {type(e).__name__}: {e}")
 
 if result is None:
     print("结论：两个源都不可用（App 会提示检查失败）")

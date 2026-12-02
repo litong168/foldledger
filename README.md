@@ -11,7 +11,7 @@
   - 桌面：`dist/滴水记账-v16.9.3-win-x64-setup.exe`（**安装包**，双击安装到 `%LOCALAPPDATA%\滴水记账`，无需管理员；带桌面/开始菜单快捷方式与卸载项，卸载会清掉开机自启残留、保留 `~/.foldledger` 数据）
 - **公开发布**：源码 + 安装包发布于 GitHub Releases —— https://github.com/litong168/foldledger/releases
 - **国内镜像**：Gitee 同步一份（国内下载更快，实测 ~2MB/s）—— https://gitee.com/litong168/foldledger/releases
-- **自动更新**：双端检查版本（versionCode 比较），**Gitee 优先（国内直连，检查一次约 1 秒）、拿不到清单才回退 GitHub**；下载中若检测到速率低于 64KB/s（国内连 GitHub 资产域实测 6~23KB/s）会**自动改从另一个源的同版本资产重下**（Gitee 主源时备用源是 GitHub，反之亦然），可用「取消下载」随时中断；下载包经 SHA256 校验后安装。一键发版 `bash scripts/publish_github_release.sh`（GitHub）+ `GITEE_TOKEN=xxx bash scripts/publish_gitee_mirror.sh`（Gitee）。
+- **自动更新**：双端检查版本（versionCode 比较），**Gitee 优先（国内直连，检查一次约 1 秒）、拿不到清单才回退 GitHub**；下载中若检测到速率低于 64KB/s（国内连 GitHub 资产域实测 6~23KB/s）会**自动改从另一个源的同版本资产重下**（Gitee 主源时备用源是 GitHub，反之亦然），可用「取消下载」随时中断；下载包经 SHA256 校验后安装。一键发版 `bash scripts/publish_github_release.sh`（GitHub）+ `GITEE_TOKEN=xxx bash scripts/publish_gitee_mirror.sh`（Gitee）；⚠️ 若 `github.com` 的 git 端口不通（表现为 `schannel: server closed abruptly` / `CONNECT tunnel failed 502`）而 `api.github.com` 仍可用，改用 `python scripts/push_via_api.py` + `python scripts/publish_github_via_api.py`（走 Git Data API，可复现出与本地完全相同的 commit hash）。
 - **界面语言**：内置**简体中文 / English** 双语，设置 → 更多设置 → 界面语言可随时切换，即时生效并记住选择。
 - **代码结构**：`common/`（KMP 共享业务与 UI）+ `desktop/`（桌面壳）+ `app/`（Android 壳）+ `sync-server/`（同步服务端）+ `rust/`（DripCore）
 - **附带**：`dist/预置图标库预览.html`（不用装机就能看全 328 个预置图标 + 搜索）、
