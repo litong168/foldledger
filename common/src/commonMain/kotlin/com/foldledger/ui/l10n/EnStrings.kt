@@ -713,7 +713,6 @@ object EnStrings {
         "到点会从系统托盘弹出气泡提醒；App 需在后台运行（最小化到托盘即可）" to "A tray bubble reminds you when due; the app must run in the background (minimize to tray)",
         "开机自启与更新" to "Start on boot & updates",
         "开机后后台启动（不弹窗），从托盘打开窗口" to "Start in the background after boot (no window); open from the tray",
-        "本地更新来源目录（GitHub 不可用时兜底）" to "Local update source folder (fallback when GitHub is down)",
         "留空 = 系统「下载」文件夹" to "Blank = system Downloads folder",
         "数据保存在本机 ~/.foldledger/；启用同步后会上传到自托管服务器" to "Data stored locally in ~/.foldledger/; with sync on, uploaded to your server",
         "账单文件 (xlsx / csv)" to "Bill file (xlsx / csv)",
@@ -798,5 +797,7 @@ object EnStrings {
         "文件里没有可导入的记录。" to "No importable records found in this file.",
         "认不出这份账单。支持微信/支付宝/随手记导出的 Excel(.xlsx) 或 CSV。" to "Unrecognized file. Supports Excel (.xlsx) or CSV exported from WeChat / Alipay / Shoujiji.",
         "自定义图标与颜色" to "Custom icon & color",
+        "正在从备用源下载…" to "Downloading from fallback source...",
+        "本地更新来源目录（网络更新失败时兜底）" to "Local update source folder (fallback when network update fails)",
     )
 }

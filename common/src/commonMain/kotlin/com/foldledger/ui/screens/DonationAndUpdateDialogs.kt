@@ -135,7 +135,7 @@ fun UpdateAvailableDialog(
                     val (done, total) = progress ?: (0L to -1L)
                     val pct = if (total > 0) "${(done * 100 / total)}%" else "${done / 1024} KB"
                     Text(
-                        if (usingMirror) t("正在从国内镜像下载…") + " $pct"
+                        if (usingMirror) t("正在从备用源下载…") + " $pct"
                         else t("正在下载…") + " $pct",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

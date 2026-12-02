@@ -466,7 +466,7 @@ private fun StartupCard(settings: AppSettings, appVm: AppViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
-        Text(t("本地更新来源目录（GitHub 不可用时兜底）"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(t("本地更新来源目录（网络更新失败时兜底）"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = updateDir,

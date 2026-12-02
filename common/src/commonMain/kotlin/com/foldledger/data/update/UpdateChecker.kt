@@ -5,8 +5,8 @@ import org.json.JSONObject
 /**
  * 自动更新的纯逻辑层（双端共用、可单测、零平台依赖）。
  *
- * 数据源是 GitHub Releases API（`GET /repos/litong168/foldledger/releases/latest`）。
- * 每个 Release 带一个机器可读的 `update-manifest.json` asset，形如：
+ * 数据源是发版脚本写入的 `update-manifest.json`：**Gitee raw 是主源**（国内直连、快），
+ * GitHub Releases 的同名 asset 兜底。清单形如：
  * ```
  * {
  *   "versionCode": 233,
@@ -30,7 +30,7 @@ object UpdateChecker {
         val name: String,
         val size: Long,
         val sha256: String,
-        /** 直链下载地址（可选）。Gitee 镜像用它指向 Release 附件——raw 对大文件强制登录，附件不用。 */
+        /** 直链下载地址（可选）。Gitee 清单用它指向 Release 附件——raw 对大文件强制登录，附件不用。 */
         val url: String = ""
     )
 

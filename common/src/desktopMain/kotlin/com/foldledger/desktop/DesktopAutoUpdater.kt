@@ -18,12 +18,12 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * 桌面端「检查更新」v16.6.0。
  *
- * 两条来源，GitHub 优先、本地目录兜底：
- * 1. **GitHub Releases**（主）：[UpdateManager] 拉 `releases/latest` + `update-manifest.json`，
- *    比对 versionCode，有更新则下载 exe 到用户私有目录并校验 SHA256，用户点「退出并安装」后
- *    启动 setup 再退出本进程（同 UpgradeCode 覆盖，绝不解压替换安装目录）。
+ * 两条来源，网络源优先、本地目录兜底：
+ * 1. **网络源**（主）：[UpdateManager] 拉 `update-manifest.json`（v16.9.2 起 Gitee 优先、
+ *    GitHub 兜底），比对 versionCode，有更新则下载 exe 到用户私有目录并校验 SHA256，用户点
+ *    「退出并安装」后启动 setup 再退出本进程（同 UpgradeCode 覆盖，绝不解压替换安装目录）。
  * 2. **本地来源目录**（兜底）：扫设置里的目录 / 系统「下载」文件夹找更高的安装包——
- *    GitHub 访问失败、或用户手动下好了包时用这条。
+ *    网络源访问失败、或用户手动下好了包时用这条。
  *
  * ⚠️ 铁律：不走原地解压替换（MSI 组件表会与文件脱节）；下载目录是用户私有目录，绝不写安装目录。
  */
@@ -50,7 +50,7 @@ object DesktopAutoUpdater {
     /** 供 UI 直接读取的完整更新信息（含 versionCode，跳过要用） */
     val managerAvailable: UpdateManager.Available? get() = manager.available
 
-    /** 本次下载是否已切到国内镜像（UI 提示用） */
+    /** 本次下载是否已切到备用源（UI 提示用；Gitee 主源时备用是 GitHub） */
     val usingMirror: Boolean get() = manager.usingMirror
 
     /** 应用更新后退出本进程（由 Main.kt 注入 exitApplication） */

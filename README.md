@@ -5,19 +5,21 @@
 双端记账 App：**Android 手机（Compose）+ Windows 桌面（Compose Multiplatform，复用 70%+ 代码）**，通过自托管 Node 同步服务做记录级增量同步。核心能力：**分账本** + **场景化记账** + **一键备份/恢复（卸载重装也能找回）**。
 
 - **包名**：`com.foldledger`（沿用旧包名，保证老版本升级安装时数据与签名连续）
-- **版本**：16.9.1 (versionCode 239)
+- **版本**：16.9.2 (versionCode 240)
 - **产物**：
-  - 手机：`dist/滴水记账-v16.9.1-release.apk`（已签名，R8 混淆后 ~4MB）
-  - 桌面：`dist/滴水记账-v16.9.1-win-x64-setup.exe`（**安装包**，双击安装到 `%LOCALAPPDATA%\滴水记账`，无需管理员；带桌面/开始菜单快捷方式与卸载项，卸载会清掉开机自启残留、保留 `~/.foldledger` 数据）
+  - 手机：`dist/滴水记账-v16.9.2-release.apk`（已签名，R8 混淆后 ~4MB）
+  - 桌面：`dist/滴水记账-v16.9.2-win-x64-setup.exe`（**安装包**，双击安装到 `%LOCALAPPDATA%\滴水记账`，无需管理员；带桌面/开始菜单快捷方式与卸载项，卸载会清掉开机自启残留、保留 `~/.foldledger` 数据）
 - **公开发布**：源码 + 安装包发布于 GitHub Releases —— https://github.com/litong168/foldledger/releases
 - **国内镜像**：Gitee 同步一份（国内下载更快，实测 ~2MB/s）—— https://gitee.com/litong168/foldledger/releases
-- **自动更新**：双端检查版本（versionCode 比较），**GitHub 优先、不可达时自动回退 Gitee 镜像**；下载中若检测到速率低于 64KB/s（国内连 GitHub 资产域实测 6~23KB/s）会**自动改从 Gitee 同版本资产重下**，可用「取消下载」随时中断；下载包经 SHA256 校验后安装。一键发版 `bash scripts/publish_github_release.sh`（GitHub）+ `GITEE_TOKEN=xxx bash scripts/publish_gitee_mirror.sh`（Gitee）。
+- **自动更新**：双端检查版本（versionCode 比较），**Gitee 优先（国内直连，检查一次约 1 秒）、拿不到清单才回退 GitHub**；下载中若检测到速率低于 64KB/s（国内连 GitHub 资产域实测 6~23KB/s）会**自动改从另一个源的同版本资产重下**（Gitee 主源时备用源是 GitHub，反之亦然），可用「取消下载」随时中断；下载包经 SHA256 校验后安装。一键发版 `bash scripts/publish_github_release.sh`（GitHub）+ `GITEE_TOKEN=xxx bash scripts/publish_gitee_mirror.sh`（Gitee）。
 - **界面语言**：内置**简体中文 / English** 双语，设置 → 更多设置 → 界面语言可随时切换，即时生效并记住选择。
 - **代码结构**：`common/`（KMP 共享业务与 UI）+ `desktop/`（桌面壳）+ `app/`（Android 壳）+ `sync-server/`（同步服务端）+ `rust/`（DripCore）
 - **附带**：`dist/预置图标库预览.html`（不用装机就能看全 328 个预置图标 + 搜索）、
   `dist/应用图标预览.html`、`dist/Excel导出格式样例.xlsx`、`dist/备份文件格式样例.foldledger.json`
 - **签名**：正式签名库 `drip-ledger-release.jks`，证书 SHA-256 `3F:00:15:53:1B:C7:BD:6E:AC:7E:B1:06:96:9D:D7:F1:78:10:99:3E:2D:83:95:37:CA:28:D2:0A:97:51:32:E2`
 - **兼容**：Android 8.0 (API 26) ~ Android 15 (API 35)，ABI 覆盖 arm64-v8a / armeabi-v7a / x86 / x86_64
+
+<blockquote>v16.9.2 变更摘要（检查更新改走 Gitee，双端）：GitHub 在国内实在太慢 —— 实测检查一次要先请求 `api.github.com`（2.6s）再拉一次 manifest，经常十几秒甚至超时，还会撞未认证限流（60 次/小时/IP）；下载资产域更只有 6~23KB/s。本版把**主源换成 Gitee**：① **顺序对调** —— `fetchFromSources` 先读 Gitee raw 的 `release/update-manifest.json`（约 1.3s，含到 `raw.giteeusercontent.com` 的 302 跳转），失败才回退 GitHub Releases API。② **缺资产也算该源不可用** —— 某个源清单拿到了却没有本端资产（例如镜像漏发），会继续尝试下一个源，而不是静默判「无更新」让用户永远收不到。③ **下载源跟着清单走** —— 清单来自 Gitee 就从 Gitee Release 附件下（不再先花时间在 GitHub 上试），慢/失败时备用源自动变成 GitHub；换源仍要求 `versionCode` 完全相等，绝不用旧包降级覆盖。④ **失败快速回退** —— 主源单独用 8s 连接 / 20s 读取 / 2 次重试（原先 15s/45s/4 次），Gitee 抽风时 10 秒内就切 GitHub，不用干等一分钟。⑤ 文案同步：「正在从国内镜像下载…」改为「正在从备用源下载…」，桌面端本地兜底目录说明改为「网络更新失败时兜底」。**零 DB 改动、零迁移、备份格式不变**；desktopTest **134** 全绿；字阶 749 点全绿。</blockquote>
 
 <blockquote>v16.9.1 变更摘要（直板机适配 + 「没有保存按钮」修复，双端）：朋友换了台 400×869dp 的直板机，反馈「新增资产账户找不到保存按钮」。真机（Redmi 25102RKBEC / Android 17）复现后确认是**三个问题叠在一起**：① **按钮被挤出屏幕** —— 这个表单有 5 个输入框（名称 / 图标 / 初始余额 / 颜色 HEX / 备注），内容比一屏高，而 `GlassDialog` 的 `scrollable` 默认是关的，底部「取消 / 创建」既看不见也滚不到；② **键盘再压一层** —— 点一下输入框，键盘从底部盖上来，而 Compose 在 **Dialog 自建窗口**里读到的 ime insets 实测恒为 0（`WindowInsets.safeDrawing`、`imePadding`、`setDecorFitsSystemWindows(false)`、`SOFT_INPUT_ADJUST_RESIZE` 四种写法逐个试过，全部拿不到键盘高度），底部按钮再也够不着；③ **弹窗满宽贴边** —— 520dp 的宽度上限在 360~412dp 的手机上等于没有上限，两侧一点背景都看不见，观感成了整块全屏面板而不是浮窗。修法：长表单弹窗把「取消 / 确认」搬到**标题行右上角**（`GlassDialog` 新增 `actionsInHeader`）—— 键盘只会从底下往上盖，顶部这一行是唯一必然可见的位置；六个长表单（账户编辑、存钱目标 ×2、备份密码 ×3）统一开 `scrollable`；账户表单把「自定义图标」「自定义 HEX」两个手动输入框收进 `▸ 自定义图标与颜色`（默认收起，点选那两排本来就覆盖 95% 的用法），整张表单压进一屏；弹窗左右各留 12dp 外边距。**同类排查**：19 个 `GlassDialog` 调用点逐个过了一遍（按内容高度和是否含输入框排序），6 处修掉，其余本来就正确（新建项目、新建账本、定期记账等早已改成交给外层滚动或自带 `LazyColumn` 内滚，批量改分类有 `heightIn` 上限）。顺手把 v16.8.1 遗留的 5 处越界字号归位（12→11、18→17）。**零 DB 改动、零迁移、备份格式不变**；desktopTest **134** 全绿；真机逐项复测：新增账户（含键盘弹起时点「创建」成功落库）、编辑账户、存钱目标、记一笔浮窗（三档方向键 + 4 列分类）、账本页、统计页、我的页，全部无挤压无截断。
 >

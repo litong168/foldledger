@@ -13,6 +13,9 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class UpdateManager(private val prefs: AppPreferences) {
 
+    /** 清单来自哪个源。下载时用它在「另一个源」里找同一版本的备用地址。 */
+    enum class Source { GITEE, GITHUB }
+
     @Volatile
     var busy: Boolean = false
         private set
@@ -33,15 +36,17 @@ class UpdateManager(private val prefs: AppPreferences) {
         val force: Boolean,
         val asset: UpdateChecker.Asset,
         val downloadUrl: String,
-        /** 本端平台标识（windows / android）：换源时用来在镜像清单里取同一个资产 */
-        val platform: String = ""
+        /** 本端平台标识（windows / android）：换源时用来在另一个源的清单里取同一个资产 */
+        val platform: String = "",
+        /** 这份清单是从哪个源拿到的 */
+        val source: Source = Source.GITEE
     )
 
     @Volatile
     var available: Available? = null
         private set
 
-    /** 本次下载是否已切到国内镜像（UI 用来提示，不参与逻辑） */
+    /** 本次下载是否已切到备用源（Gitee 主源时备用是 GitHub，反之亦然；UI 用来提示，不参与逻辑） */
     @Volatile
     var usingMirror: Boolean = false
         private set
@@ -50,8 +55,9 @@ class UpdateManager(private val prefs: AppPreferences) {
      * 检查更新。返回是否有可用更新。
      * 网络/解析失败一律返回 false 并写 [lastError]，绝不抛给调用方打扰用户。
      *
-     * 源策略（v16.7）：**GitHub 优先，失败/缺资产回退 Gitee 镜像**。
+     * 源策略（v16.9.2）：**Gitee 优先，拿不到清单/缺本端资产才回退 GitHub**。
      * 两条源拿到的是同构 manifest，仅资产下载 URL 来源不同。
+     * 改这一版的原因：GitHub 在国内检查一次常要十几秒、还常超时，而 Gitee 通常 1 秒内。
      */
     suspend fun check(platform: String, force: Boolean = false): Boolean {
         if (busy) return false
@@ -68,7 +74,7 @@ class UpdateManager(private val prefs: AppPreferences) {
                 }
             }
             val settings = prefs.settings.first()
-            val source = fetchFromSources() ?: run {
+            val source = fetchFromSources(platform) ?: run {
                 // 两源都拿不到：不算失败弹错，静默当"无更新"
                 available = null
                 return false
@@ -94,7 +100,8 @@ class UpdateManager(private val prefs: AppPreferences) {
                 force = result.force,
                 asset = asset,
                 downloadUrl = url,
-                platform = platform
+                platform = platform,
+                source = source.source
             )
             return true
         } catch (e: Exception) {
@@ -109,6 +116,7 @@ class UpdateManager(private val prefs: AppPreferences) {
     /** 一次源尝试的结果：manifest + 根据 asset 解析下载 URL 的能力 */
     private class SourceResult(
         val manifest: UpdateChecker.Manifest,
+        val source: Source,
         /** 给定 asset 名，返回下载 URL（GitHub 用 API 列表解析） */
         val assetUrl: (String) -> String
     ) {
@@ -121,30 +129,46 @@ class UpdateManager(private val prefs: AppPreferences) {
     }
 
     /**
-     * 依次尝试 GitHub、Gitee 两个源，返回第一个能解析出 manifest 的结果。
-     * 任一源抛异常即跳到下一个；全失败返回 null。
+     * 依次尝试 Gitee、GitHub 两个源，返回第一个「能解析出 manifest 且本端有资产」的结果。
+     *
+     * 顺序是 v16.9.2 调过来的：Gitee 在国内基本 1 秒内返回，GitHub 常要十几秒甚至超时。
+     * 某个源清单解析成功但**没有本端资产**时也算这个源不可用 —— 继续试下一个，
+     * 否则镜像漏发一个平台就会让用户永远收不到更新。
      */
-    private suspend fun fetchFromSources(): SourceResult? {
-        // 1) GitHub Releases API（带完整 assets 列表）
+    private suspend fun fetchFromSources(platform: String): SourceResult? {
+        // 1) Gitee（主源，国内直连）
+        try {
+            val manifest = UpdateChecker.parseManifest(
+                UpdateHttp.get(
+                    UpdateHttp.GITEE_MANIFEST_URL,
+                    connectTimeoutMs = UpdateHttp.FAST_CONNECT_MS,
+                    readTimeoutMs = UpdateHttp.FAST_READ_MS,
+                    retries = UpdateHttp.FAST_RETRIES
+                )
+            )
+            if (manifest.assetFor(platform) == null) {
+                lastError = "Gitee：清单缺少 $platform 资产"
+            } else {
+                return SourceResult(manifest, Source.GITEE) { name -> UpdateHttp.giteeAssetUrl(name) }
+            }
+        } catch (e: Exception) {
+            lastError = "Gitee：${e.message ?: e::class.simpleName}"
+        }
+        // 2) GitHub（兜底，带完整 assets 列表）
         try {
             val releaseJson = UpdateHttp.get(UpdateHttp.LATEST_RELEASE_URL)
             val manifestUrl = UpdateChecker.findAssetUrl(releaseJson, MANIFEST_ASSET)
             if (manifestUrl != null) {
                 val manifest = UpdateChecker.parseManifest(UpdateHttp.get(manifestUrl))
-                return SourceResult(manifest) { name ->
-                    UpdateChecker.findAssetUrl(releaseJson, name)
-                        ?: throw IllegalStateException("找不到资产 $name")
+                if (manifest.assetFor(platform) != null) {
+                    return SourceResult(manifest, Source.GITHUB) { name ->
+                        UpdateChecker.findAssetUrl(releaseJson, name)
+                            ?: throw IllegalStateException("找不到资产 $name")
+                    }
                 }
             }
         } catch (e: Exception) {
             lastError = "GitHub：${e.message ?: e::class.simpleName}"
-        }
-        // 2) Gitee 镜像（manifest 走 raw 直链；资产 URL 由 manifest 的 url 字段给出，指向 Release 附件）
-        try {
-            val manifest = UpdateChecker.parseManifest(UpdateHttp.get(UpdateHttp.GITEE_MANIFEST_URL))
-            return SourceResult(manifest) { name -> UpdateHttp.giteeAssetUrl(name) }
-        } catch (e: Exception) {
-            lastError = "镜像：${e.message ?: e::class.simpleName}"
         }
         return null
     }
@@ -160,8 +184,9 @@ class UpdateManager(private val prefs: AppPreferences) {
      * 校验失败删文件并抛异常。
      *
      * v16.8.1：**慢就换源**。原来的回退只看"manifest 拿不到"，于是出现"清单拿到了、资产却
-     * 6KB/s 龟速下不完、还取消不掉"的死局。现在按 主源(带速率闸) → 镜像同版本资产(带闸)
+     * 6KB/s 龟速下不完、还取消不掉"的死局。现在按 主源(带速率闸) → 备用源同版本资产(带闸)
      * → 主源无闸硬磨 三级走；每一级失败都会清掉半成品。取消（协程 cancel）会立刻中断。
+     * v16.9.2 起主源是 Gitee、备用源是 GitHub（清单来源决定），逻辑不变。
      */
     suspend fun downloadAndVerify(
         dir: File,
@@ -185,8 +210,8 @@ class UpdateManager(private val prefs: AppPreferences) {
             last = e
         }
 
-        // 2) 国内镜像：只在版本号完全一致时才用（防止镜像没跟上导致降级覆盖）
-        val mirror = runCatching { mirrorUrlFor(info) }.getOrNull()
+        // 2) 备用源（与清单来源相反的那个）：只在版本号完全一致时才用（防止备用源没跟上导致降级覆盖）
+        val mirror = runCatching { fallbackUrlFor(info) }.getOrNull()
         if (!mirror.isNullOrBlank() && mirror != primary) {
             usingMirror = true
             try {
@@ -242,6 +267,32 @@ class UpdateManager(private val prefs: AppPreferences) {
     }
 
     /**
+     * 备用源地址：清单来自 Gitee 就找 GitHub，反之找 Gitee。
+     *
+     * 只在「版本号完全一致」时返回，防止备用源还没跟上时拿旧包覆盖（等于降级）。
+     * 拿不到返回 null，调用方跳过换源，直接走第三级「主源无闸硬磨」。
+     */
+    private suspend fun fallbackUrlFor(info: Available): String? =
+        when (info.source) {
+            Source.GITEE -> githubUrlFor(info)
+            Source.GITHUB -> mirrorUrlFor(info)
+        }
+
+    /**
+     * 从 GitHub 找与本机更新**同版本**的同名资产直链。
+     *
+     * 先读 GitHub 的 manifest 比对 versionCode —— 直接拿 assets 列表里的同名文件太危险：
+     * GitHub 若已发新版，同名资产指向的是新包，装上去会跳过版本判断。
+     */
+    private suspend fun githubUrlFor(info: Available): String? {
+        val releaseJson = UpdateHttp.get(UpdateHttp.LATEST_RELEASE_URL)
+        val manifestUrl = UpdateChecker.findAssetUrl(releaseJson, MANIFEST_ASSET) ?: return null
+        val manifest = UpdateChecker.parseManifest(UpdateHttp.get(manifestUrl))
+        if (manifest.versionCode != info.versionCode) return null
+        return UpdateChecker.findAssetUrl(releaseJson, info.asset.name)
+    }
+
+    /**
      * 解析镜像里与本机同版本的资产直链；拿不到清单或版本不符返回 null。
      *
      * 优先用清单里的 `url` 字段（发版脚本写入的 Release 附件地址，已 URL 编码）；
@@ -251,7 +302,14 @@ class UpdateManager(private val prefs: AppPreferences) {
         val platform = info.platform.ifBlank {
             if (info.asset.name.endsWith(".apk", ignoreCase = true)) "android" else "windows"
         }
-        val manifest = UpdateChecker.parseManifest(UpdateHttp.get(UpdateHttp.GITEE_MANIFEST_URL))
+        val manifest = UpdateChecker.parseManifest(
+            UpdateHttp.get(
+                UpdateHttp.GITEE_MANIFEST_URL,
+                connectTimeoutMs = UpdateHttp.FAST_CONNECT_MS,
+                readTimeoutMs = UpdateHttp.FAST_READ_MS,
+                retries = UpdateHttp.FAST_RETRIES
+            )
+        )
         val asset = UpdateChecker.mirrorAsset(manifest, platform, info.versionCode) ?: return null
         return asset.url.ifBlank { UpdateHttp.giteeAssetUrl(asset.name) }
     }

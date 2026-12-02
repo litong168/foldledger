@@ -16,30 +16,30 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
 /**
- * 更新用的传输层：GET GitHub Releases API + 流式下载安装包。
+ * 更新用的传输层：取远端 update-manifest.json + 流式下载安装包。
  *
  * 双端都是 JVM 目标，用 java.net.HttpURLConnection（零新增依赖，与 SyncHttp 一致）。
- * GitHub API 要求带 User-Agent，否则 403。
+ * 请求统一带 User-Agent（GitHub API 不带会 403，Gitee 也认这个头）。
  *
- * ⚠️ 国内到 GitHub 下载域（release-assets.githubusercontent.com）**极不稳定**：
- * 实测约 23KB/s，且 SSL 握手/连接偶发失败（5 次里约 2~3 次成功）。所以所有请求都带
- * [RETRIES] 次重试 + 短退避；manifest 这种小文件尤其依赖重试才能稳定拿到。
+ * ⚠️ 国内到 GitHub（api.github.com / release-assets.githubusercontent.com）**又慢又不稳**：
+ * 检查更新常要十几秒甚至超时，下载实测 6~23KB/s。所以 **v16.9.2 起 Gitee 为主源**，
+ * GitHub 只在 Gitee 拿不到清单时兜底；[RETRIES] 次重试 + 短退避对两边都保留。
  */
 object UpdateHttp {
 
-    const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/litong168/foldledger/releases/latest"
-
     /**
-     * 国内镜像（Gitee）的固定直链。
+     * **主源**：Gitee 仓库里 `release/update-manifest.json` 的 raw 直链。
      *
-     * 为什么不走 Gitee API：Gitee 的 Release 附件 API 需要鉴权且对小文件限流，直链更简单稳。
-     * 约定 Gitee 仓库 `litong168/foldledger` 的 `release/` 目录里放三个**固定文件名**资产
-     * （发版脚本负责覆盖）：`update-manifest.json` / `drip-ledger-latest.apk` / `drip-ledger-latest-setup.exe`。
-     * raw 直链国内可直连，作为 GitHub 不可达时的兜底。
+     * 为什么不走 Gitee API：Release 附件 API 需要鉴权且对小文件限流，raw 直链更简单稳。
+     * 发版脚本会把 manifest 覆盖到这个固定路径；清单里的资产 `url` 指向 Gitee Release 附件
+     * （大文件走 raw 会被强制登录，附件不用）。
      */
     const val GITEE_MANIFEST_URL =
         "https://gitee.com/litong168/foldledger/raw/master/release/update-manifest.json"
+
+    /** 兜底源：GitHub Releases API（带完整 assets 列表）。 */
+    const val LATEST_RELEASE_URL =
+        "https://api.github.com/repos/litong168/foldledger/releases/latest"
 
     /** Gitee 资产直链（manifest 里的 name 若是固定名，可直接拼；否则用 manifest 的 url 字段） */
     fun giteeAssetUrl(name: String): String =
@@ -48,17 +48,30 @@ object UpdateHttp {
     private const val UA = "DripLedger-Updater/1.0"
     private const val RETRIES = 4
 
+    /**
+     * 主源（Gitee）用的短超时：国内正常 1 秒内返回，超过 8 秒基本就是被墙/抽风，
+     * 与其让用户干等 15s×4 次，不如早点回退 GitHub。重试也减到 2 次。
+     */
+    const val FAST_CONNECT_MS = 8_000
+    const val FAST_READ_MS = 20_000
+    const val FAST_RETRIES = 2
+
     /** GET 一段文本（JSON）。非 2xx 抛异常。带重试。 */
-    suspend fun get(url: String): String = withContext(Dispatchers.IO) {
-        retry("GET") { getOnce(url) }
+    suspend fun get(
+        url: String,
+        connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 45_000,
+        retries: Int = RETRIES
+    ): String = withContext(Dispatchers.IO) {
+        retry("GET", retries) { getOnce(url, connectTimeoutMs, readTimeoutMs) }
     }
 
-    private fun getOnce(url: String): String {
+    private fun getOnce(url: String, connectTimeoutMs: Int, readTimeoutMs: Int): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 45_000
+            conn.connectTimeout = connectTimeoutMs
+            conn.readTimeout = readTimeoutMs
             conn.setRequestProperty("User-Agent", UA)
             conn.setRequestProperty("Accept", "application/vnd.github+json")
             val code = conn.responseCode
@@ -154,9 +167,9 @@ object UpdateHttp {
      * 瞬时网络错误重试（指数退避：0.4s / 0.8s / 1.6s）。4xx（除 429）不重试，
      * 过慢不重试（换源更有意义），取消直接向上抛。
      */
-    private suspend fun <T> retry(label: String, block: suspend () -> T): T {
+    private suspend fun <T> retry(label: String, attempts: Int = RETRIES, block: suspend () -> T): T {
         var last: Exception? = null
-        for (attempt in 0 until RETRIES) {
+        for (attempt in 0 until attempts) {
             try {
                 return block()
             } catch (e: CancellationException) {
@@ -167,7 +180,7 @@ object UpdateHttp {
                 last = e
                 val noRetry = e is UpdateTooSlowException ||
                     (e is UpdateHttpException && e.code in 400..499 && e.code != 429)
-                if (noRetry || attempt == RETRIES - 1) break
+                if (noRetry || attempt == attempts - 1) break
                 delay(400L * (1 shl attempt))
             }
         }
