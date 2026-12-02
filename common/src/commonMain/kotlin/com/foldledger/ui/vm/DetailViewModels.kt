@@ -32,6 +32,7 @@ import com.foldledger.util.IconRef
 import com.foldledger.platform.deleteIconFile
 import com.foldledger.util.Money
 import com.foldledger.util.ReimburseAging
+import com.foldledger.util.SsBookMapper
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -265,7 +266,17 @@ class LedgerDetailViewModel(
             // initialBalance + Σ收入 − Σ支出，余额依旧不落库。
             val sums = HashMap<Long, Long>()
             txns.forEach { t ->
-                if (t.accountId > 0) {
+                // v16.9：转账按两侧结算 —— 转出账户扣、转入账户加。
+                // 漏掉转入侧的话，卡对卡搬一次钱，资产总览就凭空少掉一笔。
+                if (t.direction == Direction.TRANSFER) {
+                    if (t.accountId > 0) {
+                        sums[t.accountId] = (sums[t.accountId] ?: 0L) - t.amountCents
+                    }
+                    if (t.transferAccountId > 0) {
+                        sums[t.transferAccountId] =
+                            (sums[t.transferAccountId] ?: 0L) + t.amountCents
+                    }
+                } else if (t.accountId > 0) {
                     val delta = if (t.direction == Direction.INCOME) t.amountCents else -t.amountCents
                     sums[t.accountId] = (sums[t.accountId] ?: 0L) + delta
                 }
@@ -1107,6 +1118,13 @@ data class TxnFormState(
     /** v6.1：这笔钱走的账户（0 = 未指定） */
     val accountId: Long = 0L,
     /**
+     * v16.9：转账的**转入账户**（0 = 非转账）。
+     *
+     * 只有 [direction] == [Direction.TRANSFER] 时才有意义，
+     * 此时 [accountId] 是转出账户。
+     */
+    val transferAccountId: Long = 0L,
+    /**
      * 目标账本 id —— 这一笔最终落在哪个账本。
      *
      * v10.4 加它是为了「自动记账的条目事后搬到真实账本」，当时默认 0 表示"不变"。
@@ -1124,7 +1142,15 @@ data class TxnFormState(
      * 会读它好几次；金额是这一屏最热的字段。
      */
     val amountCents: Long? = Money.parseToCents(amountText)
-    val canSave: Boolean get() = (amountCents ?: 0L) > 0L && categoryName.isNotBlank()
+
+    /** 转账不需要分类，但必须两边账户齐全且不相同 */
+    val isTransfer: Boolean get() = direction == Direction.TRANSFER
+    val canSave: Boolean
+        get() = (amountCents ?: 0L) > 0L && if (isTransfer) {
+            accountId != 0L && transferAccountId != 0L && accountId != transferAccountId
+        } else {
+            categoryName.isNotBlank()
+        }
 }
 
 /**
@@ -1331,6 +1357,16 @@ class AddTxnViewModel(
     /** v6.1：选择这笔钱走的账户（0 = 未指定） */
     fun setAccount(id: Long) { form = form.copy(accountId = id) }
 
+    /**
+     * v16.9：转账的转入账户。
+     *
+     * 与转出账户撞车时直接忽略 —— 让用户先改另一边，而不是悄悄存一笔 A → A 的空转账。
+     */
+    fun setTransferAccount(id: Long) {
+        if (id != 0L && id == form.accountId) return
+        form = form.copy(transferAccountId = id)
+    }
+
     fun setOccurredAt(ts: Long) { form = form.copy(occurredAt = ts) }
 
     fun backdate(days: Int) {
@@ -1352,6 +1388,7 @@ class AddTxnViewModel(
                 editingId = t.id,
                 projectId = t.projectId,
                 accountId = t.accountId,
+                transferAccountId = t.transferAccountId, // v16.9 编辑转账时带出转入账户
                 targetLedgerId = t.ledgerId // v10.4：编辑时带出原账本，用户可换
             )
         }
@@ -1424,7 +1461,12 @@ class AddTxnViewModel(
         if (cents <= 0L) return
         // v9.7.1：没选分类不许落库 —— 原来键盘上的「保存」不看按钮 enabled，
         // 会在界面上挂着红色「请先选择分类」的同时写进一条 categoryName = "" 的流水
-        if (f.categoryName.isBlank()) return
+        // v16.9：转账不看分类，但两个账户必须齐全且不相同
+        if (f.isTransfer) {
+            if (f.accountId == 0L || f.transferAccountId == 0L || f.accountId == f.transferAccountId) return
+        } else if (f.categoryName.isBlank()) {
+            return
+        }
         lastSaveAt = nowMs
         viewModelScope.launch {
             // v16.5：目标账本 = 用户在这一笔里选的那个（默认就是当前账本）
@@ -1452,8 +1494,8 @@ class AddTxnViewModel(
                         old.copy(
                             ledgerId = newLedgerId,
                             categoryId = f.categoryId,
-                            categoryName = f.categoryName,
-                            categoryEmoji = f.categoryEmoji,
+                            categoryName = if (f.isTransfer) SsBookMapper.TRANSFER_CATEGORY else f.categoryName,
+                            categoryEmoji = if (f.isTransfer) SsBookMapper.TRANSFER_EMOJI else f.categoryEmoji,
                             direction = f.direction,
                             amountCents = cents,
                             note = f.note,
@@ -1461,7 +1503,9 @@ class AddTxnViewModel(
                             extraJson = LedgerRepository.encodeExtra(f.extra),
                             reimburseState = reimburse,
                             projectId = if (newLedgerId != old.ledgerId) 0L else f.projectId,
-                            accountId = if (newLedgerId != old.ledgerId) 0L else f.accountId
+                            accountId = if (newLedgerId != old.ledgerId) 0L else f.accountId,
+                            // 换了账本，账户都属于原账本 → 转入方也一起清掉
+                            transferAccountId = if (newLedgerId != old.ledgerId || !f.isTransfer) 0L else f.transferAccountId
                         )
                     )
                 }
@@ -1470,8 +1514,8 @@ class AddTxnViewModel(
                 repo.addTransaction(
                     ledgerId = targetId,
                     categoryId = f.categoryId,
-                    categoryName = f.categoryName,
-                    categoryEmoji = f.categoryEmoji,
+                    categoryName = if (f.isTransfer) SsBookMapper.TRANSFER_CATEGORY else f.categoryName,
+                    categoryEmoji = if (f.isTransfer) SsBookMapper.TRANSFER_EMOJI else f.categoryEmoji,
                     direction = f.direction,
                     amountCents = cents,
                     note = f.note,
@@ -1480,7 +1524,8 @@ class AddTxnViewModel(
                     reimburseState = reimburse,
                     // 换过账本：项目和账户都是原账本的，不带过去（与编辑分支同一口径）
                     projectId = if (ledgerChanged) 0L else f.projectId,
-                    accountId = if (ledgerChanged) 0L else f.accountId
+                    accountId = if (ledgerChanged) 0L else f.accountId,
+                    transferAccountId = if (ledgerChanged || !f.isTransfer) 0L else f.transferAccountId
                 )
             }
             reset(keepContext)

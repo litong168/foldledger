@@ -86,7 +86,7 @@ fun DonationQrDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     t("用微信扫一扫 · 感谢你的支持"),
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -137,14 +137,14 @@ fun UpdateAvailableDialog(
                     Text(
                         if (usingMirror) t("正在从国内镜像下载…") + " $pct"
                         else t("正在下载…") + " $pct",
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(6.dp))
                 }
                 if (!error.isNullOrBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                 }
             }
         },

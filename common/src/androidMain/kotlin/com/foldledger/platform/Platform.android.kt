@@ -115,7 +115,52 @@ actual fun PlatformClearDialogDim() {
     // DecorView，它的 parent 是 DialogWindowProvider。写在 GlassDialog 外层
     // 拿到的是 Activity 的 view，改了没用。
     androidx.compose.runtime.LaunchedEffect(view) {
-        (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+        (view.parent as? DialogWindowProvider)?.window?.let { w ->
+            w.setDimAmount(0f)
+            // v16.9.1 直板机修复：Compose 的 Dialog 自建窗口默认 fit system windows，
+            // 于是 Compose 侧读到的 ime insets 恒为 0 —— 弹层完全感知不到键盘，
+            // 「取消 / 创建」被键盘压住后怎么都够不到（真机 400dp 复现）。
+            // 关掉 fit 之后 ime / 状态栏 insets 才会上报，
+            // GlassDialog 用 windowInsetsPadding(WindowInsets.safeDrawing) 收回安全区。
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+            // ⚠️ 这里**不能**用 ADJUST_RESIZE：系统一旦选择"自己把窗口缩小"，
+            // ime insets 就不上报了（实测 400dp 机型 ime=0），Compose 侧依旧拿不到键盘高度。
+            // 设成 NOTHING 让系统别动窗口，键盘高度通过 insets 交给我们自己排。
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+    }
+}
+
+/**
+ * v16.9.1：Dialog 自建窗口里 Compose 的 ime insets 恒为 0，只能自己听。
+ *
+ * 用 `OnGlobalLayoutListener` + 只读的 `getRootWindowInsets`，
+ * **不改写** Compose 自己的 insets listener（改写会连带把主界面的 insets 搞坏）。
+ * 键盘弹起必然引起一次布局，所以这个回调足够灵敏。
+ */
+@Composable
+actual fun rememberDialogSafeInsets(): DialogSafeInsets {
+    val view = LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val topState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+    val bottomState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(view) {
+        val observer = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            val ins = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+            if (ins != null) {
+                topState.value =
+                    ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+                val ime = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+                val nav =
+                    ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+                bottomState.value = maxOf(ime, nav)
+            }
+        }
+        view.viewTreeObserver.addOnGlobalLayoutListener(observer)
+        onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(observer) }
+    }
+    return with(density) {
+        DialogSafeInsets(topState.value.toDp(), bottomState.value.toDp())
     }
 }
 

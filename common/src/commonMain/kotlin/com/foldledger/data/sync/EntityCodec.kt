@@ -164,6 +164,8 @@ object EntityCodec {
             .put("deletedAt", e.deletedAt)
             .put("updatedAt", e.updatedAt)
             .put("updatedByDeviceId", e.updatedByDeviceId)
+            // v16.9 转账：老版本读到这个键会忽略，新版本读老数据 optLong 兜底 0
+            .put("transferAccountId", e.transferAccountId)
             .toString()
     )
 
@@ -298,7 +300,8 @@ object EntityCodec {
             createdAt = optLong("createdAt", r.updatedAt),
             deletedAt = optLong("deletedAt", r.deletedAt),
             updatedAt = optLong("updatedAt", r.updatedAt),
-            updatedByDeviceId = optLong("updatedByDeviceId", r.updatedByDeviceId)
+            updatedByDeviceId = optLong("updatedByDeviceId", r.updatedByDeviceId),
+            transferAccountId = optLong("transferAccountId", 0L)
         )
     }
 

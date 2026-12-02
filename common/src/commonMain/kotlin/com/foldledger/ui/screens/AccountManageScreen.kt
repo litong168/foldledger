@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -388,8 +389,12 @@ private fun AccountEditorDialog(
     }
     var includeNet by remember { mutableStateOf(initial.includeInNetWorth) }
     var note by remember { mutableStateOf(initial.note) }
+    // v16.9.1：自定义图标 / 自定义 HEX 默认收起，见下方说明
+    var advanced by remember { mutableStateOf(false) }
 
     GlassDialog(
+        scrollable = true,
+        actionsInHeader = true,
         onDismissRequest = onDismiss,
         title = { Text(if (initial.id == 0L) "新增资产账户" else "编辑账户") },
         text = {
@@ -465,14 +470,6 @@ private fun AccountEditorDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = emoji,
-                    onValueChange = { if (it.length <= 2) emoji = it },
-                    label = { Text(t("图标（也可自己输入一个 emoji）")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
 
                 OutlinedTextField(
                     value = balanceText,
@@ -514,14 +511,42 @@ private fun AccountEditorDialog(
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = colorHex,
-                    onValueChange = { colorHex = it },
-                    label = { Text(t("颜色值（也可自己填 HEX，如 #3B82F6）")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                // v16.9.1 直板机（400dp 实测）：这两个是「手动填」的兜底入口 ——
+                // 大部分输入法打不出 emoji，手写 HEX 的机会更少，但各占一整个输入框，
+                // 把弹窗撑到一屏以外，用户点完名称就看不到底部的「创建」，以为按钮不存在。
+                // 默认收起，需要时点开；点选那两排本来就能覆盖 95% 的用法。
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickableScale(pressedScale = 0.96f) { advanced = !advanced }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        (if (advanced) "▾ " else "▸ ") + t("自定义图标与颜色"),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                AnimatedVisibility(visible = advanced) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = emoji,
+                            onValueChange = { if (it.length <= 2) emoji = it },
+                            label = { Text(t("图标（也可自己输入一个 emoji）")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = colorHex,
+                            onValueChange = { colorHex = it },
+                            label = { Text(t("颜色值（也可自己填 HEX，如 #3B82F6）")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = note,

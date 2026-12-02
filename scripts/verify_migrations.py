@@ -137,14 +137,19 @@ M1011 = [
     "ALTER TABLE `accounts` ADD COLUMN `updatedByDeviceId` INTEGER NOT NULL DEFAULT 0",
 ]
 
-CHAIN = {1: [M12, M23, M34, M45, M56, M67, M78, M89, M910, M1011],
-         2: [M23, M34, M45, M56, M67, M78, M89, M910, M1011],
-         3: [M34, M45, M56, M67, M78, M89, M910, M1011],
-         4: [M45, M56, M67, M78, M89, M910, M1011],
-         5: [M56, M67, M78, M89, M910, M1011], 6: [M67, M78, M89, M910, M1011],
-         7: [M78, M89, M910, M1011], 8: [M89, M910, M1011], 9: [M910, M1011],
-         10: [M1011], 11: []}
-MAX_VER = 11
+# v11 -> v12（v16.9.0 转账）：transactions 新增 transferAccountId（转入账户，0 = 非转账）。
+# 与 AppDatabase.kt 的 MIGRATION_11_12 保持同文。
+# ⚠️ 实体里 transferAccountId 必须声明在最后一个字段 —— ALTER TABLE 只往表尾追加列。
+M1112 = ["ALTER TABLE `transactions` ADD COLUMN `transferAccountId` INTEGER NOT NULL DEFAULT 0"]
+
+CHAIN = {1: [M12, M23, M34, M45, M56, M67, M78, M89, M910, M1011, M1112],
+         2: [M23, M34, M45, M56, M67, M78, M89, M910, M1011, M1112],
+         3: [M34, M45, M56, M67, M78, M89, M910, M1011, M1112],
+         4: [M45, M56, M67, M78, M89, M910, M1011, M1112],
+         5: [M56, M67, M78, M89, M910, M1011, M1112], 6: [M67, M78, M89, M910, M1011, M1112],
+         7: [M78, M89, M910, M1011, M1112], 8: [M89, M910, M1011, M1112], 9: [M910, M1011, M1112],
+         10: [M1011, M1112], 11: [M1112], 12: []}
+MAX_VER = 12
 
 # ---------------- 3. 造旧库 ----------------
 
@@ -196,6 +201,9 @@ def build_old_db(path, ver):
             c.execute(s)
     if ver >= 11:
         for s in M1011:
+            c.execute(s)
+    if ver >= 12:
+        for s in M1112:
             c.execute(s)
     db.commit()
     return db

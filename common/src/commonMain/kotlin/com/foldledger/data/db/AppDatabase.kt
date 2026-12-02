@@ -16,7 +16,7 @@ import androidx.sqlite.execSQL
         RecurringEntity::class,
         AccountEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -309,14 +309,32 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * 迁移链 1→11（全显式，见各自 MIGRATION_* 注释）。双端共用。
+         * v11 -> v12：流水表加「转入账户」列（v16.9 转账）。
+         *
+         * 转账用 `direction = 2` 单条记录表达，转出账户沿用 `accountId`，
+         * 转入账户落这一列。纯 ALTER 加列、默认 0 —— 老流水全部视为"非转账"，
+         * 所有既有统计（都按 `direction = 0/1` 过滤）不受任何影响。
+         *
+         * ⚠️ 实体里 [TransactionEntity.transferAccountId] 必须声明在最后一个字段，
+         * 与 ALTER 追加到表尾的实际列序保持一致。
+         */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SQLiteConnection) {
+                db.execSQL(
+                    "ALTER TABLE `transactions` ADD COLUMN `transferAccountId` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        /**
+         * 迁移链 1→12（全显式，见各自 MIGRATION_* 注释）。双端共用。
          * 构建数据库的差异（Android 用 Context、桌面用 JVM 驱动）见 platform 包，
          * 这里只负责迁移清单 —— 缺迁移绝不 fallbackToDestructiveMigration。
          */
         val MIGRATIONS: List<Migration> get() = listOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
             MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
-            MIGRATION_10_11
+            MIGRATION_10_11, MIGRATION_11_12
         )
     }
 }

@@ -487,6 +487,8 @@ private fun ExportPasswordDialog(
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     GlassDialog(
+        scrollable = true,
+        actionsInHeader = true,
         onDismissRequest = onDismiss,
         title = { Text(t("用密码保护这份备份？")) },
         text = {
@@ -537,6 +539,8 @@ private fun RestorePasswordDialog(
 ) {
     var pass by remember { mutableStateOf("") }
     GlassDialog(
+        scrollable = true,
+        actionsInHeader = true,
         onDismissRequest = onDismiss,
         title = { Text(t("这份备份已加密")) },
         text = {
@@ -574,6 +578,8 @@ private fun RestoreConfirmDialog(
     onDismiss: () -> Unit
 ) {
     GlassDialog(
+        scrollable = true,
+        actionsInHeader = true,
         onDismissRequest = onDismiss,
         title = { Text(t("怎么恢复这份备份？")) },
         text = {

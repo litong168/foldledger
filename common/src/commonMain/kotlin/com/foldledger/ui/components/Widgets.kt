@@ -170,9 +170,16 @@ fun AmountText(
     val color = when {
         !colored -> MaterialTheme.colorScheme.onSurface
         direction == Direction.EXPENSE -> dc.expense
-        else -> dc.income
+        direction == Direction.INCOME -> dc.income
+        // v16.9 转账：既不是花的也不是挣的，用中性色，避免被误读成收入
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val sign = if (prefix.isNotEmpty()) prefix else if (direction == Direction.EXPENSE) "-" else "+"
+    val sign = when {
+        prefix.isNotEmpty() -> prefix
+        direction == Direction.EXPENSE -> "-"
+        direction == Direction.INCOME -> "+"
+        else -> ""
+    }
     if (style != null) {
         Text(
             text = textOverride ?: "$sign${Money.format(cents, symbol)}",
@@ -227,7 +234,8 @@ fun AnimatedCentsText(
         color != Color.Unspecified -> color
         direction == null -> MaterialTheme.colorScheme.onSurface
         direction == Direction.EXPENSE -> dc.expense
-        else -> dc.income
+        direction == Direction.INCOME -> dc.income
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val anim = remember { Animatable(cents.toFloat()) }
     LaunchedEffect(cents) {
@@ -240,7 +248,9 @@ fun AnimatedCentsText(
         prefix.isNotEmpty() -> prefix
         direction == null -> ""
         direction == Direction.EXPENSE -> "-"
-        else -> "+"
+        direction == Direction.INCOME -> "+"
+        // v16.9 转账：不带正负号
+        else -> ""
     }
     if (style != null) {
         Text(

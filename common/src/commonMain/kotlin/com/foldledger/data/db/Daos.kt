@@ -463,6 +463,15 @@ interface TransactionDao {
     @Query("UPDATE transactions SET accountId = 0, updatedAt = :at, updatedByDeviceId = :deviceId WHERE accountId = :accountId")
     suspend fun clearAccount(accountId: Long, at: Long, deviceId: Long)
 
+    /**
+     * v16.9：账户被彻底删除时，把以它为**转入方**的转账退回「未指定」。
+     *
+     * 只清 transferAccountId、不动 accountId —— 否则一条转账会被删掉两端的账户归属，
+     * 变成一笔既不知从哪来也不知到哪去的孤账。
+     */
+    @Query("UPDATE transactions SET transferAccountId = 0, updatedAt = :at, updatedByDeviceId = :deviceId WHERE transferAccountId = :accountId")
+    suspend fun clearTransferAccount(accountId: Long, at: Long, deviceId: Long)
+
     /** 某账户的收支汇总（余额推算：initial + Σ收 − Σ支） */
     @Query(
         "SELECT accountId AS accountId, direction AS direction, " +
@@ -478,6 +487,26 @@ interface TransactionDao {
             "WHERE accountId > 0 AND deletedAt = 0 GROUP BY accountId, direction"
     )
     suspend fun accountTotalsAll(): List<AccountTotal>
+
+    /**
+     * v16.9 转账**转入侧**合计。
+     *
+     * 转出侧已经躺在 [accountTotals] 里（`direction = 2` 那一条），
+     * 但转入侧挂在 transferAccountId 上，得单独聚合。
+     */
+    @Query(
+        "SELECT IFNULL(SUM(amountCents),0) FROM transactions " +
+            "WHERE transferAccountId = :accountId AND deletedAt = 0"
+    )
+    suspend fun transferInTotal(accountId: Long): Long
+
+    /** 全部账户的转账转入合计（资产总览批量算，避免 N+1） */
+    @Query(
+        "SELECT transferAccountId AS accountId, IFNULL(SUM(amountCents),0) AS totalCents " +
+            "FROM transactions WHERE transferAccountId > 0 AND deletedAt = 0 " +
+            "GROUP BY transferAccountId"
+    )
+    suspend fun transferInTotalsAll(): List<AccountAmount>
 
     /** 项目被彻底删除时，把归属它的流水退回「未归类」 */
     @Query("UPDATE transactions SET projectId = 0, updatedAt = :at, updatedByDeviceId = :deviceId WHERE projectId = :projectId")

@@ -255,6 +255,7 @@ private fun TxnEditor(
                             showProjects = showProjectRow,
                             accounts = accounts,
                             onAccount = vm::setAccount,
+                            onTransferAccount = vm::setTransferAccount,
                             allLedgers = allLedgers,
                             currentLedgerName = ledger?.name ?: "",
                             currentLedgerEmoji = ledger?.emoji ?: "📒",
@@ -315,6 +316,7 @@ private fun TxnEditor(
                             showProjects = showProjectRow,
                             accounts = accounts,
                             onAccount = vm::setAccount,
+                            onTransferAccount = vm::setTransferAccount,
                             allLedgers = allLedgers,
                             currentLedgerName = ledger?.name ?: "",
                             currentLedgerEmoji = ledger?.emoji ?: "📒",
@@ -393,6 +395,7 @@ private fun TxnEditor(
                                 showProjects = showProjectRow,
                                 accounts = accounts,
                                 onAccount = vm::setAccount,
+                                onTransferAccount = vm::setTransferAccount,
                                 allLedgers = allLedgers,
                                 currentLedgerName = ledger?.name ?: "",
                                 currentLedgerEmoji = ledger?.emoji ?: "📒",
@@ -552,6 +555,7 @@ private fun TxnStackedBody(
             showProjects = showProjectRow,
             accounts = accounts,
             onAccount = vm::setAccount,
+            onTransferAccount = vm::setTransferAccount,
             allLedgers = allLedgers,
             currentLedgerName = ledger?.name ?: "",
             currentLedgerEmoji = ledger?.emoji ?: "📒",
@@ -607,6 +611,8 @@ private fun PickArea(
     /** v6.1：这笔钱走的账户 */
     accounts: List<AccountEntity>,
     onAccount: (Long) -> Unit,
+    /** v16.9：转账的转入账户（只有 direction == TRANSFER 时会被调用） */
+    onTransferAccount: (Long) -> Unit = {},
     /** v10.4：编辑模式下可换目标账本 */
     allLedgers: List<LedgerEntity> = emptyList(),
     currentLedgerName: String = "",
@@ -839,10 +845,11 @@ private fun PickArea(
         }
 
         // v6.1：这笔钱走哪个账户 —— 有账户才显示，不打扰还没建账户的新用户
+        // v16.9：转账模式下这一栏就是「从账户」
         if (accounts.isNotEmpty()) {
             Spacer(Modifier.height(gap))
             Text(
-                t("账户"),
+                if (form.direction == Direction.TRANSFER) t("从账户") else t("账户"),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -867,6 +874,43 @@ private fun PickArea(
             }
         }
 
+        if (form.direction == Direction.TRANSFER) {
+            // v16.9 转账：不选分类，选「到账户」。转账既不进收支也不进分类统计，
+            // 硬塞一个分类只会让报表里多出一堆莫名其妙的"转账"支出。
+            Spacer(Modifier.height(gap))
+            Text(
+                t("到账户"),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(if (compact) 6.dp else Space.sm))
+            val targets = accounts.filter { !it.closed && it.id != form.accountId }
+            when {
+                accounts.isEmpty() -> Text(
+                    t("还没有账户，先在「账户管理」建两个"),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                targets.isEmpty() -> Text(
+                    t("还需要另一个账户才能转账"),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else Space.sm),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else Space.sm)
+                ) {
+                    targets.forEach { a ->
+                        ProjectPickChip(
+                            label = a.name,
+                            emoji = a.emoji,
+                            active = form.transferAccountId == a.id
+                        ) { onTransferAccount(a.id) }
+                    }
+                }
+            }
+        } else {
         Spacer(Modifier.height(gap))
         Text(
             t("分类"),
@@ -897,6 +941,7 @@ private fun PickArea(
                     )
                 }
             }
+        }
         }
 
         if (scene.fields.isNotEmpty()) {
@@ -1037,12 +1082,16 @@ private fun DirectionToggle(direction: Int, onChange: (Int) -> Unit) {
     Surface(
         shape = RoundedCornerShape(Radius.pill),
         color = wellSurface(),
-        modifier = Modifier.width(180.dp)
+        // v16.9：两档 → 三档（支出/收入/转账），等宽 88dp，总宽 264dp
+        modifier = Modifier.width(264.dp)
     ) {
         Row(Modifier.padding(3.dp)) {
-            listOf(Direction.EXPENSE to t("支出"), Direction.INCOME to t("收入")).forEach { (d, label) ->
+            listOf(
+                Triple(Direction.EXPENSE, t("支出"), dc.expense),
+                Triple(Direction.INCOME, t("收入"), dc.income),
+                Triple(Direction.TRANSFER, t("转账"), MaterialTheme.colorScheme.primary)
+            ).forEach { (d, label, c) ->
                 val active = d == direction
-                val c = if (d == Direction.EXPENSE) dc.expense else dc.income
                 // v13.9：原来是"方向色实心胶囊"（整块深豆沙 + 白字），
                 // 在一屏浅色玻璃里它是唯一的一块实色，视觉重量压过了金额。
                 // 改成"方向色染膜的玻璃"：浓度用 strength 做弹簧动画（0 → 2.2），
@@ -1284,7 +1333,12 @@ private fun KeyArea(
     modifier: Modifier = Modifier
 ) {
     val dc = LocalDirectionColors.current
-    val accent = if (form.direction == Direction.EXPENSE) dc.expense else dc.income
+    // v16.9：转账金额用主色，既不染支出色也不染收入色
+    val accent = when (form.direction) {
+        Direction.EXPENSE -> dc.expense
+        Direction.INCOME -> dc.income
+        else -> MaterialTheme.colorScheme.primary
+    }
     var padOpen by remember { mutableStateOf(true) }
 
     Column(
@@ -1300,7 +1354,11 @@ private fun KeyArea(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (form.direction == Direction.EXPENSE) "支出金额" else "收入金额",
+                    when (form.direction) {
+                        Direction.EXPENSE -> "支出金额"
+                        Direction.INCOME -> "收入金额"
+                        else -> "转账金额"
+                    },
                     style = com.foldledger.ui.theme.OverlineLabel,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

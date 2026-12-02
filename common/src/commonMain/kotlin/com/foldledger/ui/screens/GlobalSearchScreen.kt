@@ -256,14 +256,22 @@ private fun SearchResultRow(hit: GlobalSearchViewModel.SearchHit, onClick: () ->
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                (if (txn.direction == Direction.EXPENSE) "-" else "+") +
-                    Money.format(txn.amountCents),
+                // v16.9：转账没有正负号，也不该染成收入色
+                (when (txn.direction) {
+                    Direction.EXPENSE -> "-"
+                    Direction.INCOME -> "+"
+                    else -> ""
+                }) + Money.format(txn.amountCents),
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 // v16.3.1：金额靠右且行末对齐，列表里正负号与数字不会左右晃
                 textAlign = TextAlign.End,
-                color = if (txn.direction == Direction.EXPENSE) dc.expense else dc.income
+                color = when (txn.direction) {
+                    Direction.EXPENSE -> dc.expense
+                    Direction.INCOME -> dc.income
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
     }

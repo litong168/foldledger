@@ -81,7 +81,7 @@ actual fun MoreSettingsCards(
                     Text(t("支持作者"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(t("滴水记账免费开源，自愿打赏"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("›", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (showDonation.value) DonationQrDialog(onDismiss = { showDonation.value = false })

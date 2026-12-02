@@ -79,7 +79,7 @@ fun BillImportScreen(
     AdaptiveScaffold(
         env = env,
         title = t("导入账单"),
-        subtitle = t("微信 / 支付宝导出的 Excel 或 CSV"),
+        subtitle = t("微信 / 支付宝 / 随手记导出的 Excel 或 CSV"),
         onBack = onBack,
         showNavigation = false
     ) { padding ->
@@ -103,6 +103,9 @@ fun BillImportScreen(
                 is BillImportViewModel.State.Done -> DonePane(
                     imported = s.imported,
                     skipped = s.skipped,
+                    newCategories = s.newCategories,
+                    newAccounts = s.newAccounts,
+                    newProjects = s.newProjects,
                     onClose = onBack
                 )
             }
@@ -123,13 +126,17 @@ private fun IdlePane(onPick: () -> Unit) {
         EmptyHint(
             emoji = "📥",
             title = t("把账单文件变成流水"),
-            subtitle = "微信「我 › 服务 › 钱包 › 账单 › 常见问题 › 下载账单」导出 Excel；\n支付宝「我的 › 账单 › 右上角 › 开具交易流水证明」导出 CSV。"
+            subtitle = "微信「我 › 服务 › 钱包 › 账单 › 常见问题 › 下载账单」导出 Excel；\n" +
+                "支付宝「我的 › 账单 › 右上角 › 开具交易流水证明」导出 CSV；\n" +
+                "随手记「数据管理 › 导出全部数据 › CSV」。"
         )
         Spacer(Modifier.height(8.dp))
         PrimaryButton(t("选择账单文件"), onPick)
         Spacer(Modifier.height(16.dp))
         Text(
-            "全程本机解析，文件不会上传。\n转账、退款、已关闭的记录会自动跳过；重复的流水也不会重复导入。",
+            "全程本机解析，文件不会上传。\n" +
+                "随手记的分类、账户、项目会一并带过来，卡对卡转账合并成一条转账记录；\n" +
+                "退款、已关闭的记录会自动跳过，重复的流水也不会重复导入。",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -157,42 +164,95 @@ private fun ReadyPane(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionCard(title = t("解析完成"), subtitle = preview.fileName) {
+            SectionCard(
+                title = t("解析完成"),
+                subtitle = (if (preview.isSsBook) t("随手记导出 · ") else "") + preview.fileName
+            ) {
                 Row {
                     Stat(Modifier.weight(1f), t("可导入"), "${preview.items.size} 笔")
                     Stat(Modifier.weight(1f), t("支出"), Money.format(preview.expenseCents), dc.expense)
                     Stat(Modifier.weight(1f), t("收入"), Money.format(preview.incomeCents), dc.income)
+                }
+                if (preview.transferCount > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        t("其中转账") + " ${preview.transferCount} 笔 · " +
+                            Money.format(preview.transferCents) +
+                            "（不计入收支，只影响账户余额）",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     buildString {
                         append("表中可识别 ${preview.totalRows} 行")
                         if (preview.duplicates > 0) append("，其中 ${preview.duplicates} 笔与已有流水重复（会跳过）")
-                        if (preview.unreadable > 0) append("，${preview.unreadable} 笔识别不了（转账/退款等，已跳过）")
+                        if (preview.unreadable > 0) {
+                            if (preview.isSsBook) {
+                                append("，${preview.unreadable} 行识别不了（已跳过）")
+                            } else {
+                                append("，${preview.unreadable} 笔识别不了（转账/退款等，已跳过）")
+                            }
+                        }
+                        if (preview.orphanTransfers > 0) {
+                            append("；${preview.orphanTransfers} 笔转账缺少配对记录，未导入")
+                        }
                     },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // 随手记会顺带补齐本机缺的分类/账户/项目 —— 提前说清楚，别让用户导入完才发现列表变长
+                if (preview.isSsBook &&
+                    (preview.newCategories.isNotEmpty() || preview.newAccounts.isNotEmpty() || preview.newProjects.isNotEmpty())
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        buildString {
+                            append("将顺带新建：")
+                            val parts = buildList {
+                                if (preview.newCategories.isNotEmpty()) add("${preview.newCategories.size} 个分类")
+                                if (preview.newAccounts.isNotEmpty()) add("${preview.newAccounts.size} 个账户")
+                                if (preview.newProjects.isNotEmpty()) add("${preview.newProjects.size} 个项目")
+                            }
+                            append(parts.joinToString("、"))
+                            if (preview.newAccounts.isNotEmpty()) {
+                                append("\n账户：" + preview.newAccounts.take(6).joinToString("、") +
+                                    if (preview.newAccounts.size > 6) " 等" else "")
+                            }
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
         item {
             SectionCard(title = t("预览"), subtitle = t("前 20 笔")) {
                 preview.items.take(20).forEach { m ->
+                    val isTransfer = m.isTransfer
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(vertical = 4.dp)
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                m.counterparty.ifBlank { t("（无对方）") },
+                                if (isTransfer) {
+                                    "${m.accountName.ifBlank { "—" }} → ${m.transferTarget.ifBlank { "—" }}"
+                                } else {
+                                    m.counterparty.ifBlank { t("（无对方）") }
+                                },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                DateExt.shortDateTime(m.occurredAt) +
-                                    if (m.note.isNotBlank() && m.note != m.counterparty) " · ${m.note}" else "",
+                                buildList {
+                                    if (m.categoryName.isNotBlank()) add(m.categoryName)
+                                    add(DateExt.shortDateTime(m.occurredAt))
+                                    if (m.note.isNotBlank() && m.note != m.counterparty) add(m.note)
+                                }.joinToString(" · "),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -200,10 +260,20 @@ private fun ReadyPane(
                             )
                         }
                         Text(
-                            (if (m.direction == Direction.EXPENSE) "-" else "+") + Money.format(m.amountCents, symbol = false),
+                            if (isTransfer) {
+                                Money.format(m.amountCents, symbol = false)
+                            } else {
+                                (if (m.direction == Direction.EXPENSE) "-" else "+") +
+                                    Money.format(m.amountCents, symbol = false)
+                            },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (m.direction == Direction.EXPENSE) dc.expense else dc.income
+                            color = when (m.direction) {
+                                Direction.EXPENSE -> dc.expense
+                                Direction.INCOME -> dc.income
+                                // 转账既不是收入也不是支出 —— 用中性色，别让人误以为账目变了
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
@@ -221,7 +291,14 @@ private fun ReadyPane(
 }
 
 @Composable
-private fun DonePane(imported: Int, skipped: Int, onClose: () -> Unit) {
+private fun DonePane(
+    imported: Int,
+    skipped: Int,
+    newCategories: Int,
+    newAccounts: Int,
+    newProjects: Int,
+    onClose: () -> Unit
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -239,6 +316,23 @@ private fun DonePane(imported: Int, skipped: Int, onClose: () -> Unit) {
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (newCategories > 0 || newAccounts > 0 || newProjects > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                buildString {
+                    append("顺带新建 ")
+                    append(
+                        buildList {
+                            if (newCategories > 0) add("$newCategories 个分类")
+                            if (newAccounts > 0) add("$newAccounts 个账户")
+                            if (newProjects > 0) add("$newProjects 个项目")
+                        }.joinToString("、")
+                    )
+                },
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(24.dp))
         PrimaryButton(t("完成"), onClose)
     }

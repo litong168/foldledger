@@ -250,6 +250,7 @@ internal fun DayGroupCard(
                             sceneKey = sceneKey,
                             projectName = projectNames[txn.projectId],
                             accountName = accountNames[txn.accountId],
+                            transferName = accountNames[txn.transferAccountId],
                             multiSelect = multiSelect,
                             selected = txn.id in selectedIds,
                             onToggle = { onToggle(txn.id) },
@@ -275,6 +276,8 @@ private fun TxnRow(
     projectName: String? = null,
     /** v6.1：这笔钱走的账户名 */
     accountName: String? = null,
+    /** v16.9：转账的转入账户名（非转账为 null） */
+    transferName: String? = null,
     /** v5.6 批量改账：多选模式下点击 = 勾选，而不是进编辑 */
     multiSelect: Boolean = false,
     selected: Boolean = false,
@@ -329,7 +332,12 @@ private fun TxnRow(
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                txn.categoryName,
+                // v16.9 转账：标题直接写「从哪到哪」，比一个"转账"二字有用得多
+                if (txn.direction == Direction.TRANSFER) {
+                    "${accountName ?: t("未指定")} → ${transferName ?: t("未指定")}"
+                } else {
+                    txn.categoryName
+                },
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -341,13 +349,13 @@ private fun TxnRow(
             // buildString + extraSummary，滚动长列表时是纯浪费
             val sub = remember(
                 txn.id, txn.categoryName, txn.note, txn.occurredAt, txn.extraJson,
-                projectName, accountName, sceneKey
+                projectName, accountName, sceneKey, txn.direction
             ) {
                 buildString {
                 // v5.1：归属项目放在最前面，扫一眼就知道这笔属于哪一趟差旅
                 if (!projectName.isNullOrBlank()) append("📁 $projectName")
-                // v6.1：这笔钱走的账户
-                if (!accountName.isNullOrBlank()) {
+                // v6.1：这笔钱走的账户（转账已把两个账户写进标题，这里不再重复）
+                if (!accountName.isNullOrBlank() && txn.direction != Direction.TRANSFER) {
                     if (isNotEmpty()) append(" · ")
                     append("💳 $accountName")
                 }

@@ -485,6 +485,8 @@ private fun GoalEditDialog(
     val perMonth = SavingsGoal.monthlyNeeded(0L, centsNow, targetDate, now)
 
     GlassDialog(
+        scrollable = true,
+        actionsInHeader = true,
         onDismissRequest = onDismiss,
         title = { Text(if (goal == null) t("新建存钱目标") else t("编辑目标")) },
         text = {
@@ -676,6 +678,8 @@ private fun DepositDialog(
     val presets = listOf(100L, 500L, 1000L, 5000L)
 
     GlassDialog(
+        scrollable = true,
+        actionsInHeader = true,
         onDismissRequest = onDismiss,
         title = { Text("${goal.emoji} ${goal.name}") },
         text = {

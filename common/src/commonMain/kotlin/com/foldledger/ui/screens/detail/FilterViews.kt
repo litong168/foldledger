@@ -151,6 +151,7 @@ internal fun FilterOverlay(
     var amount by remember { mutableStateOf(current.amount) }
 
     GlassDialog(
+        scrollable = true,
         onDismissRequest = onDismiss,
         title = { Text(t("筛选流水")) },
         text = {

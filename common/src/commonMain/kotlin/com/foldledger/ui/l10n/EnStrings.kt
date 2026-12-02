@@ -787,5 +787,16 @@ object EnStrings {
         "本月养宠" to "Pets this month",
         "取消下载" to "Cancel download",
         "正在从国内镜像下载…" to "Downloading from mirror...",
+        "从账户" to "From account",
+        "到账户" to "To account",
+        "还没有账户，先在「账户管理」建两个" to "No accounts yet — create two in Accounts first",
+        "还需要另一个账户才能转账" to "Need a second account to transfer",
+        "微信 / 支付宝 / 随手记导出的 Excel 或 CSV" to "Excel or CSV exported from WeChat / Alipay / Shoujiji",
+        "随手记导出 · " to "Shoujiji export · ",
+        "其中转账" to "Including transfers",
+        "这份随手记导出文件缺少必要的列：" to "This Shoujiji export is missing required columns: ",
+        "文件里没有可导入的记录。" to "No importable records found in this file.",
+        "认不出这份账单。支持微信/支付宝/随手记导出的 Excel(.xlsx) 或 CSV。" to "Unrecognized file. Supports Excel (.xlsx) or CSV exported from WeChat / Alipay / Shoujiji.",
+        "自定义图标与颜色" to "Custom icon & color",
     )
 }

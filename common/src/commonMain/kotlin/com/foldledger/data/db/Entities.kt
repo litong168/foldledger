@@ -5,10 +5,26 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** 方向：支出 / 收入 */
+/** 方向：支出 / 收入 / 转账 */
 object Direction {
     const val EXPENSE = 0
     const val INCOME = 1
+
+    /**
+     * v16.9 转账（账户 A → 账户 B）。
+     *
+     * 单独一个方向而不是"一出一入两条流水"的原因：
+     * 所有统计 SQL 都写成 `direction = :direction` / `direction = 0`，
+     * 新增取值**天然被排除在收支合计之外** —— 卡对卡搬钱不会把总支出和总收入
+     * 各虚增一遍（这是导入旧账时最常见的账目失真来源）。
+     *
+     * 语义约定：[TransactionEntity.accountId] = 转出账户，
+     * [TransactionEntity.transferAccountId] = 转入账户。
+     */
+    const val TRANSFER = 2
+
+    /** 是否计入收支统计（转账不计） */
+    fun countsAsCashFlow(direction: Int): Boolean = direction == EXPENSE || direction == INCOME
 }
 
 /** 报销状态 */
@@ -277,7 +293,16 @@ data class TransactionEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val deletedAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val updatedByDeviceId: Long = 0L
+    val updatedByDeviceId: Long = 0L,
+    /**
+     * v16.9 转账的**转入账户**；0 = 非转账。
+     *
+     * ⚠️ 必须留在实体最后一个字段：`ALTER TABLE ADD COLUMN` 只会把新列追加到表尾，
+     * 实体里的声明顺序与迁移后的实际表结构不一致时 Room 启动校验会直接判不匹配。
+     *
+     * 转出账户沿用 [accountId]。
+     */
+    val transferAccountId: Long = 0L
 )
 
 // ---------------- 统计投影 ----------------
@@ -309,6 +334,16 @@ data class LedgerBalance(
 data class AccountTotal(
     val accountId: Long,
     val direction: Int,
+    val totalCents: Long
+)
+
+/**
+ * 账户金额汇总（v16.9，转账转入侧用）。
+ *
+ * 转账的目标账户只出现在 `transferAccountId` 上，没有方向概念，所以单列一个两字段投影。
+ */
+data class AccountAmount(
+    val accountId: Long,
     val totalCents: Long
 )
 

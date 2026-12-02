@@ -149,9 +149,22 @@ class ExcelExporter(private val repo: LedgerRepository) {
                 XlsxWriter.dateTime(t.occurredAt),
                 XlsxWriter.text(nameOf[t.ledgerId] ?: "已删除账本"),
                 XlsxWriter.text(sceneOf[t.ledgerId] ?: ""),
-                XlsxWriter.text(if (t.direction == Direction.EXPENSE) "支出" else "收入"),
+                XlsxWriter.text(
+                    when (t.direction) {
+                        Direction.EXPENSE -> "支出"
+                        Direction.INCOME -> "收入"
+                        // v16.9：转账单列一类，别混进收入里让人以为多挣了钱
+                        else -> "转账"
+                    }
+                ),
                 XlsxWriter.text("${t.categoryEmoji} ${t.categoryName}"),
-                XlsxWriter.money(if (t.direction == Direction.EXPENSE) -t.amountCents.toYuan() else t.amountCents.toYuan()),
+                XlsxWriter.money(
+                    when (t.direction) {
+                        Direction.EXPENSE -> -t.amountCents.toYuan()
+                        // 转账金额照实写，靠「收支类型」列区分；汇总不统计它
+                        else -> t.amountCents.toYuan()
+                    }
+                ),
                 XlsxWriter.text(projectNames[t.projectId] ?: ""),
                 XlsxWriter.text(t.note),
                 XlsxWriter.text(extraToText(t)),
@@ -210,6 +223,8 @@ class ExcelExporter(private val repo: LedgerRepository) {
         ledgerId: Long
     ): List<Pair<Pair<Int, String>, List<TransactionEntity>>> =
         txns.filter { it.ledgerId == ledgerId }
+            // v16.9：转账没有分类，塞进分类统计只会多出一行"🔄 转账"
+            .filter { it.direction != Direction.TRANSFER }
             .groupBy { it.direction to it.categoryName }
             .map { (k, v) -> k to v.sortedByDescending { it.amountCents } }
             .sortedWith(compareBy({ it.first.first }, { -it.second.sumOf { t -> t.amountCents } }))
@@ -233,9 +248,22 @@ class ExcelExporter(private val repo: LedgerRepository) {
         list.sortedBy { it.occurredAt }.forEach { t ->
             sheet.row(
                 XlsxWriter.dateTime(t.occurredAt),
-                XlsxWriter.text(if (t.direction == Direction.EXPENSE) "支出" else "收入"),
+                XlsxWriter.text(
+                    when (t.direction) {
+                        Direction.EXPENSE -> "支出"
+                        Direction.INCOME -> "收入"
+                        // v16.9：转账单列一类，别混进收入里让人以为多挣了钱
+                        else -> "转账"
+                    }
+                ),
                 XlsxWriter.text("${t.categoryEmoji} ${t.categoryName}"),
-                XlsxWriter.money(if (t.direction == Direction.EXPENSE) -t.amountCents.toYuan() else t.amountCents.toYuan()),
+                XlsxWriter.money(
+                    when (t.direction) {
+                        Direction.EXPENSE -> -t.amountCents.toYuan()
+                        // 转账金额照实写，靠「收支类型」列区分；汇总不统计它
+                        else -> t.amountCents.toYuan()
+                    }
+                ),
                 XlsxWriter.text(projectNames[t.projectId] ?: ""),
                 XlsxWriter.text(t.note),
                 XlsxWriter.text(extraToText(t)),

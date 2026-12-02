@@ -16,11 +16,23 @@ package com.foldledger.util
  */
 object BillDedupe {
 
-    /** 去重键 */
-    data class Key(val minute: Long, val amountCents: Long, val direction: Int)
+    /**
+     * 去重键。
+     *
+     * @param transferPair v16.9 转账专用第 4 维（`"转出账户id>转入账户id"`，非转账为空）。
+     *   **为什么转账要多这一维**：三样（分钟/金额/方向）对转账太松 —— 同一天从同一张卡
+     *   各转 2000 到微信和支付宝，三样全撞齐，第二笔会被当成"已导入过"静默吞掉。
+     *   非转账一律留空，与原三键完全等价，微信/支付宝路径行为不变。
+     */
+    data class Key(
+        val minute: Long,
+        val amountCents: Long,
+        val direction: Int,
+        val transferPair: String = ""
+    )
 
-    fun keyOf(time: Long, amountCents: Long, direction: Int): Key =
-        Key(time / 60_000L, amountCents, direction)
+    fun keyOf(time: Long, amountCents: Long, direction: Int, transferPair: String = ""): Key =
+        Key(time / 60_000L, amountCents, direction, transferPair)
 
     /**
      * 逐行判断"这一笔库里是否已经有了"。

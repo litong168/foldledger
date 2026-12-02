@@ -3,6 +3,7 @@ package com.foldledger.platform
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.foldledger.data.db.AppDatabase
@@ -43,6 +44,20 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 /** 关掉系统对话框默认遮罩（Android Dialog.setDimAmount(0f)；桌面 no-op）。 */
 @Composable
 expect fun PlatformClearDialogDim()
+
+/**
+ * 对话框需要避让的系统区域（v16.9.1）。
+ *
+ * 为什么不用 Compose 的 `WindowInsets.safeDrawing`：在 **Dialog 自建窗口**里，
+ * Compose 侧读到的 ime insets 实测恒为 0（Android 15 / 400dp 机型），
+ * 于是键盘一弹，底部「取消 / 创建」被整行压住且滚不到 ——
+ * 用户反馈的"新增资产账户没有保存按钮"就是这个。
+ * 这里让平台自己监听窗口布局变化、从 rootWindowInsets 读真实值。
+ */
+data class DialogSafeInsets(val top: Dp, val bottom: Dp)
+
+@Composable
+expect fun rememberDialogSafeInsets(): DialogSafeInsets
 
 /** 删除自定义分类图标文件（上传的图片；桌面端暂 no-op）。 */
 expect fun deleteIconFile(fileName: String)

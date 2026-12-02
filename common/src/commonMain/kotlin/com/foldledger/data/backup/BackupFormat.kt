@@ -205,6 +205,8 @@ object BackupFormat {
                 projectId = o.optLong("projectId", 0L),
                 // v6.1：老备份没有这个字段 → 0（未指定账户）
                 accountId = o.optLong("accountId", 0L),
+                // v16.9：老备份没有这个字段 → 0（非转账）。VERSION 保持 1，纯可选键
+                transferAccountId = o.optLong("transferAccountId", 0L),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
             )
         }
@@ -359,6 +361,7 @@ object BackupFormat {
         put("reimburseState", t.reimburseState)
         put("projectId", t.projectId)
         put("accountId", t.accountId)
+        put("transferAccountId", t.transferAccountId)
         put("createdAt", t.createdAt)
     }
 

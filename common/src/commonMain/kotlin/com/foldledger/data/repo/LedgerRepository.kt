@@ -343,6 +343,8 @@ class LedgerRepository(
                 reimburseState = reimburseState,
                 projectId = 0L,
                 accountId = 0L,
+                // v16.9：账户是账本内实体，跨账本搬走时转入账户同样归零
+                transferAccountId = 0L,
                 extraJson = ""
             ).touched()
         )
@@ -529,7 +531,9 @@ class LedgerRepository(
         extra: Map<String, String> = emptyMap(),
         reimburseState: Int = ReimburseState.NA,
         projectId: Long = 0L,
-        accountId: Long = 0L
+        accountId: Long = 0L,
+        /** v16.9：转账的转入账户（direction = [Direction.TRANSFER] 时才有值） */
+        transferAccountId: Long = 0L
     ): Long {
         val id = nextTxnId()
         return txnDao.insert(
@@ -546,7 +550,8 @@ class LedgerRepository(
                 extraJson = encodeExtra(extra),
                 reimburseState = reimburseState,
                 projectId = projectId,
-                accountId = accountId
+                accountId = accountId,
+                transferAccountId = transferAccountId
             ).touched()
         )
     }
@@ -737,6 +742,8 @@ class LedgerRepository(
     /** 删账户：先把它的流水退回「未指定」，再软删账户（不能连带删用户的钱） */
     suspend fun deleteAccount(accountId: Long) = db.runInDbTransaction {
         txnDao.clearAccount(accountId, this@LedgerRepository.now(), device())
+        // v16.9：它作为转账转入方时也要解绑，否则会留下指向已删账户的转账
+        txnDao.clearTransferAccount(accountId, this@LedgerRepository.now(), device())
         accountDao.softDelete(accountId, this@LedgerRepository.now(), device())
     }
 
@@ -749,14 +756,19 @@ class LedgerRepository(
     /**
      * 某个账户的当前余额（分）。
      *
-     * `初始余额 + Σ收入 − Σ支出`。**不落库**，所以改一笔流水余额立刻跟着变，
+     * `初始余额 + Σ收入 − Σ支出 − 转出 + 转入`。**不落库**，所以改一笔流水余额立刻跟着变，
      * 不会出现「余额 500 但流水加起来是 620」的对账灾难。
+     *
+     * v16.9：转账单列一项 —— 转出记 `direction = 2`（不进收支合计，只影响余额），
+     * 转入侧挂在 transferAccountId 上，单独聚合。
      */
     suspend fun accountBalanceCents(account: AccountEntity): Long {
         val totals = txnDao.accountTotals(account.id)
         val income = totals.firstOrNull { it.direction == Direction.INCOME }?.totalCents ?: 0L
         val expense = totals.firstOrNull { it.direction == Direction.EXPENSE }?.totalCents ?: 0L
-        return account.initialBalanceCents + income - expense
+        val transferOut = totals.firstOrNull { it.direction == Direction.TRANSFER }?.totalCents ?: 0L
+        val transferIn = txnDao.transferInTotal(account.id)
+        return account.initialBalanceCents + income - expense - transferOut + transferIn
     }
 
     /** 一次算完所有账户的余额（资产总览用，避免 N+1 查询） */
@@ -766,10 +778,12 @@ class LedgerRepository(
             .mapValues { (_, v) ->
                 val inc = v.firstOrNull { it.direction == Direction.INCOME }?.totalCents ?: 0L
                 val exp = v.firstOrNull { it.direction == Direction.EXPENSE }?.totalCents ?: 0L
-                inc - exp
+                val out = v.firstOrNull { it.direction == Direction.TRANSFER }?.totalCents ?: 0L
+                inc - exp - out
             }
+        val transferIn = txnDao.transferInTotalsAll().associate { it.accountId to it.totalCents }
         return accountDao.listEvery().associate { acc ->
-            acc.id to (acc.initialBalanceCents + (sums[acc.id] ?: 0L))
+            acc.id to (acc.initialBalanceCents + (sums[acc.id] ?: 0L) + (transferIn[acc.id] ?: 0L))
         }
     }
 
@@ -911,13 +925,17 @@ class LedgerRepository(
             val newProjectId = if (old.projectId > 0L) projectIdMap[old.projectId] ?: 0L else 0L
             // 账户找不到（老备份 / 账户被删）时归为「未指定」，同样绝不丢流水
             val newAccountId = if (old.accountId > 0L) accountIdMap[old.accountId] ?: 0L else 0L
+            // v16.9：转账的转入账户也必须跟着重映射，否则恢复后转账会指向一个不存在的账户
+            val newTransferAccountId =
+                if (old.transferAccountId > 0L) accountIdMap[old.transferAccountId] ?: 0L else 0L
             txnDao.insert(
                 old.copy(
                     id = nextTxnId(),
                     ledgerId = newLedgerId,
                     categoryId = newCategoryId,
                     projectId = newProjectId,
-                    accountId = newAccountId
+                    accountId = newAccountId,
+                    transferAccountId = newTransferAccountId
                 ).touched()
             )
             txnRestored++

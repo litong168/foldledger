@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.foldledger.platform.PlatformClearDialogDim
+import com.foldledger.platform.rememberDialogSafeInsets
 import com.foldledger.ui.anim.clickableScale
 import com.foldledger.ui.theme.Radius
 import com.foldledger.ui.theme.glassSurface
@@ -117,7 +118,16 @@ fun GlassDialog(
      * 保证按钮永远滚得到 —— 调用方须确保 text 槽内不再自带 verticalScroll
      * （同向嵌套滚动会让外层滚不动，按钮仍然够不到）。
      */
-    scrollable: Boolean = false
+    scrollable: Boolean = false,
+    /**
+     * v16.9.1：把「取消 / 确认」摆到标题同一行（右上角），底部不再重复一份。
+     *
+     * 用于**长表单 + 会弹键盘**的弹窗（新增账户、存钱目标、备份密码…）。
+     * 键盘从底部往上盖，底部按钮必然被压住；而 Compose 在 Dialog 自建窗口里
+     * 读到的 ime insets 实测恒为 0，钉底 / imePadding 全都靠不住。
+     * 顶部标题行是唯一"必然可见"的位置。
+     */
+    actionsInHeader: Boolean = false
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -126,6 +136,7 @@ fun GlassDialog(
         // ⚠️ Android：必须在 Dialog 的内容里取 LocalView 改 dim —— 写在 GlassDialog
         // 外层拿到的是 Activity 的 view，改了没用。桌面端无此概念（平台桥 no-op）。
         PlatformClearDialogDim()
+        val safeInsets = rememberDialogSafeInsets()
         Box(
             Modifier
                 .fillMaxSize()
@@ -137,6 +148,17 @@ fun GlassDialog(
         ) {
             Column(
                 modifier
+                    // v16.9.1 直板机（400×869dp 实测）：点一下输入框，键盘把底部的
+                    // 「取消 / 创建」整行压到看不见，用户以为"没有保存按钮"。
+                    // ⚠️ 不能用 Compose 的 WindowInsets.safeDrawing —— Dialog 自建窗口里
+                    // 它读到的 ime 恒为 0（实测）。改用平台侧自己监听的真实 insets。
+                    // 遮罩仍铺满全屏，只有弹窗本体避让。
+                    .padding(top = safeInsets.top, bottom = safeInsets.bottom)
+                    // v16.9.1 直板机适配：520dp 的上限在 360~412dp 的手机上等于没有上限 ——
+                    // 弹窗会满宽贴边，两侧一点背景都看不见，观感变成"整块全屏面板"而不是浮窗。
+                    // 先收 12dp 外边距再吃上限：360dp 屏 → 336dp（两侧各留 12），
+                    // 608dp 折叠内屏 → 仍是 520dp 居中，宽屏完全不变。
+                    .padding(horizontal = 12.dp)
                     .widthIn(min = 280.dp, max = 520.dp)
                     .then(
                         if (scrollable) Modifier.verticalScroll(rememberScrollState())
@@ -155,18 +177,35 @@ fun GlassDialog(
                     )
                     .padding(horizontal = 24.dp, vertical = 22.dp)
             ) {
-                title?.invoke()
+                if (actionsInHeader) {
+                    // v16.9.1：长表单 + 会弹键盘的弹窗把按钮放标题右侧。
+                    // 键盘只会从底部往上盖，顶部这一行必然可见；而 Dialog 窗口
+                    // 拿不到可靠的 ime 高度（实测恒 0），底部钉不住任何东西。
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.weight(1f)) { title?.invoke() }
+                        dismissButton?.invoke()
+                        if (dismissButton != null) Spacer(Modifier.width(8.dp))
+                        confirmButton()
+                    }
+                } else {
+                    title?.invoke()
+                }
                 if (title != null && text != null) Spacer(Modifier.height(14.dp))
                 text?.invoke()
-                Spacer(Modifier.height(18.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    dismissButton?.invoke()
-                    if (dismissButton != null) Spacer(Modifier.width(8.dp))
-                    confirmButton()
+                if (!actionsInHeader) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        dismissButton?.invoke()
+                        if (dismissButton != null) Spacer(Modifier.width(8.dp))
+                        confirmButton()
+                    }
                 }
             }
         }

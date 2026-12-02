@@ -2,6 +2,7 @@ package com.foldledger.platform
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.datastore.core.DataStore
@@ -85,6 +86,10 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 actual fun PlatformClearDialogDim() {
     // 桌面对话框无系统遮罩概念
 }
+
+/** 桌面没有软键盘，对话框不需要避让 */
+@Composable
+actual fun rememberDialogSafeInsets(): DialogSafeInsets = DialogSafeInsets(0.dp, 0.dp)
 
 actual fun deleteIconFile(fileName: String) {
     DesktopIconStore.remove(fileName)

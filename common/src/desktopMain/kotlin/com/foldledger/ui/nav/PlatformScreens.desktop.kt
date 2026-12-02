@@ -537,7 +537,7 @@ private fun AboutCard() {
                     Text(t("支持作者"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     Text(t("滴水记账免费开源，自愿打赏"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("›", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -28,8 +28,25 @@ object BillMapper {
         /** 交易单号（用于去重） */
         val orderId: String,
         /** 支付方式 */
-        val payMethod: String
-    )
+        val payMethod: String,
+        // ---------- v16.9 随手记导入才有值的字段（微信/支付宝账单留空） ----------
+        /** 分类名，已按「一级·子类别」拼好；空 = 交给关键词推断 */
+        val categoryName: String = "",
+        /** 归属账户名；空 = 不挂账户 */
+        val accountName: String = "",
+        /** 归属项目名；空 = 不归项目 */
+        val projectName: String = "",
+        /** 账户币种，非人民币会在备注里留痕 */
+        val currency: String = "",
+        /** 家庭成员 */
+        val member: String = "",
+        /** 商家（与 [counterparty] 分开存，随手记里是两个字段） */
+        val merchant: String = "",
+        /** 转账的转入账户名；非空即表示这是一笔转账（direction = [Direction.TRANSFER]） */
+        val transferTarget: String = ""
+    ) {
+        val isTransfer: Boolean get() = direction == Direction.TRANSFER
+    }
 
     /** 列别名 → 逻辑字段 */
     enum class Col { TIME, COUNTERPARTY, GOODS, DIRECTION, AMOUNT, STATUS, ORDER_ID, REMARK, PAY_METHOD, NONE }

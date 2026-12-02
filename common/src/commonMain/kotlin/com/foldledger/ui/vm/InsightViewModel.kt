@@ -90,8 +90,21 @@ class InsightViewModel(
                     .toInstant().toEpochMilli()
                 val worth = base.sumOf { acc ->
                     acc.initialBalanceCents + txns.asSequence()
-                        .filter { it.accountId == acc.id && it.occurredAt < monthEnd }
-                        .sumOf { if (it.direction == Direction.INCOME) it.amountCents else -it.amountCents }
+                        .filter { it.occurredAt < monthEnd }
+                        .sumOf { t ->
+                            // v16.9：转账要按两侧算 —— 转出账户减少、转入账户增加，
+                            // 漏掉的话净资产曲线会凭空少掉每一笔内部搬钱
+                            when {
+                                t.direction == Direction.TRANSFER -> when {
+                                    t.accountId == acc.id -> -t.amountCents
+                                    t.transferAccountId == acc.id -> t.amountCents
+                                    else -> 0L
+                                }
+                                t.accountId != acc.id -> 0L
+                                t.direction == Direction.INCOME -> t.amountCents
+                                else -> -t.amountCents
+                            }
+                        }
                 }
                 NetWorthPoint(monthEnd - 1, worth)
             }
