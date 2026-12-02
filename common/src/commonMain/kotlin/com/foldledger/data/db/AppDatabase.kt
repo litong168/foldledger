@@ -6,6 +6,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
+/**
+ * 当前 schema 版本。
+ *
+ * 单独抽成常量是为了让 [Database] 注解与「库版本过新」检查读同一个值 ——
+ * 以前两处各写一个 12，加迁移时只改注解就会漏掉降级判断。
+ */
+const val DB_SCHEMA_VERSION: Int = 12
+
 @Database(
     entities = [
         LedgerEntity::class,
@@ -16,7 +24,7 @@ import androidx.sqlite.execSQL
         RecurringEntity::class,
         AccountEntity::class
     ],
-    version = 12,
+    version = DB_SCHEMA_VERSION,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,6 +39,9 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "foldledger.db"
+
+        /** 供平台层 / UI 引用的 schema 版本（= [DB_SCHEMA_VERSION]）。 */
+        const val SCHEMA_VERSION: Int = DB_SCHEMA_VERSION
 
         /**
          * v1 -> v2：分类表加「月度预算」列（budgetCents）。

@@ -5,10 +5,10 @@
 双端记账 App：**Android 手机（Compose）+ Windows 桌面（Compose Multiplatform，复用 70%+ 代码）**，通过自托管 Node 同步服务做记录级增量同步。核心能力：**分账本** + **场景化记账** + **一键备份/恢复（卸载重装也能找回）**。
 
 - **包名**：`com.foldledger`（沿用旧包名，保证老版本升级安装时数据与签名连续）
-- **版本**：16.9.3 (versionCode 241)
+- **版本**：16.9.4 (versionCode 242)
 - **产物**：
-  - 手机：`dist/滴水记账-v16.9.3-release.apk`（已签名，R8 混淆后 ~4MB）
-  - 桌面：`dist/滴水记账-v16.9.3-win-x64-setup.exe`（**安装包**，双击安装到 `%LOCALAPPDATA%\滴水记账`，无需管理员；带桌面/开始菜单快捷方式与卸载项，卸载会清掉开机自启残留、保留 `~/.foldledger` 数据）
+  - 手机：`dist/滴水记账-v16.9.4-release.apk`（已签名，R8 混淆后 ~4MB）
+  - 桌面：`dist/滴水记账-v16.9.4-win-x64-setup.exe`（**安装包**，双击安装到 `%LOCALAPPDATA%\滴水记账`，无需管理员；带桌面/开始菜单快捷方式与卸载项，卸载会清掉开机自启残留、保留 `~/.foldledger` 数据）
 - **公开发布**：源码 + 安装包发布于 GitHub Releases —— https://github.com/litong168/foldledger/releases
 - **国内镜像**：Gitee 同步一份（国内下载更快，实测 ~2MB/s）—— https://gitee.com/litong168/foldledger/releases
 - **自动更新**：双端检查版本（versionCode 比较），**Gitee 优先（国内直连，检查一次约 1 秒）、拿不到清单才回退 GitHub**；下载中若检测到速率低于 64KB/s（国内连 GitHub 资产域实测 6~23KB/s）会**自动改从另一个源的同版本资产重下**（Gitee 主源时备用源是 GitHub，反之亦然），可用「取消下载」随时中断；下载包经 SHA256 校验后安装。一键发版 `bash scripts/publish_github_release.sh`（GitHub）+ `GITEE_TOKEN=xxx bash scripts/publish_gitee_mirror.sh`（Gitee）；⚠️ 若 `github.com` 的 git 端口不通（表现为 `schannel: server closed abruptly` / `CONNECT tunnel failed 502`）而 `api.github.com` 仍可用，改用 `python scripts/push_via_api.py` + `python scripts/publish_github_via_api.py`（走 Git Data API，可复现出与本地完全相同的 commit hash）。
@@ -19,7 +19,16 @@
 - **签名**：正式签名库 `drip-ledger-release.jks`，证书 SHA-256 `3F:00:15:53:1B:C7:BD:6E:AC:7E:B1:06:96:9D:D7:F1:78:10:99:3E:2D:83:95:37:CA:28:D2:0A:97:51:32:E2`
 - **兼容**：Android 8.0 (API 26) ~ Android 15 (API 35)，ABI 覆盖 arm64-v8a / armeabi-v7a / x86 / x86_64
 
-<blockquote>v16.9.3 变更摘要（「我的」页更多设置被底栏压住，Android）：v16.9.2 真机验收时发现一个比「检查更新慢」更硬的毛病 —— 「我的」页滚到底，最后一行「⚙️ 更多设置 / 提醒 · 自动记账 · 手感 · 配色 · 关于」正好落在悬浮底栏胶囊后面，文字被「明细 / 账本 / 我的」盖掉一半，**点不到**，也就进不了「关于 / 检查更新」。根因是底部留白算少了：底栏胶囊是浮在内容上方的（内容高 52dp + 上 4dp + 下 12dp + 手势条约 24dp ≈ 92dp），Scaffold 不会给内容预留高度，而列表 `contentPadding.bottom` 只给了 `Space.huge`（36dp），差 56dp。修法：把该页底部留白补到 `Space.huge + 56.dp`，滚到底时最后一行完整露在胶囊上方。**零 DB 改动、零迁移、备份格式不变**；desktopTest **134** 全绿；字阶 749 点全绿。</blockquote>
+<blockquote>v16.9.4 变更摘要（降级防护，双端）：v16.9.3 验收时实测发现桌面 MSI **允许降级安装** —— "
+`JpAllowDowngrades` 没挡住，16.9.3 环境静默装回 16.8.1 会 exit=0 成功。而 16.8.1 的 Room 只有 v11，库已是 v12，"
+Room 不支持降级迁移、我们又没开 `fallbackToDestructiveMigration`，结果是**启动几秒后进程直接退出**："
+数据没丢（库文件大小/时间都没变），但用户只看到「双击没反应」，连原因都无从得知。"
+修法：建库**之前**先读磁盘上的 `PRAGMA user_version`（Android 用裸 `SQLiteDatabase` 只读打开，"
+桌面用 bundled driver；都绕开 Room，不惊动迁移），一旦高于本程序支持的 `DB_SCHEMA_VERSION` 就抛 "
+`DbTooNewException`，由入口转成可读提示：Android 显示「数据来自更新版本」提示页（不进 AppRoot），"
+桌面弹系统对话框后退出。读失败一律返回 0 —— 宁可漏拦，也绝不误拦让正常用户打不开。"
+另外把 schema 版本抽成常量 `DB_SCHEMA_VERSION`，`@Database` 与降级判断共用，避免加迁移时两处漂移。"
+**零迁移、备份格式不变**；desktopTest **139** 全绿（新增 5 个版本读取用例）；字阶 749 点全绿。</blockquote>\n\n<blockquote>v16.9.3 变更摘要（「我的」页更多设置被底栏压住，Android）：v16.9.2 真机验收时发现一个比「检查更新慢」更硬的毛病 —— 「我的」页滚到底，最后一行「⚙️ 更多设置 / 提醒 · 自动记账 · 手感 · 配色 · 关于」正好落在悬浮底栏胶囊后面，文字被「明细 / 账本 / 我的」盖掉一半，**点不到**，也就进不了「关于 / 检查更新」。根因是底部留白算少了：底栏胶囊是浮在内容上方的（内容高 52dp + 上 4dp + 下 12dp + 手势条约 24dp ≈ 92dp），Scaffold 不会给内容预留高度，而列表 `contentPadding.bottom` 只给了 `Space.huge`（36dp），差 56dp。修法：把该页底部留白补到 `Space.huge + 56.dp`，滚到底时最后一行完整露在胶囊上方。**零 DB 改动、零迁移、备份格式不变**；desktopTest **134** 全绿；字阶 749 点全绿。</blockquote>
 
 <blockquote>v16.9.2 变更摘要（检查更新改走 Gitee，双端）：GitHub 在国内实在太慢 —— 实测检查一次要先请求 `api.github.com`（2.6s）再拉一次 manifest，经常十几秒甚至超时，还会撞未认证限流（60 次/小时/IP）；下载资产域更只有 6~23KB/s。本版把**主源换成 Gitee**：① **顺序对调** —— `fetchFromSources` 先读 Gitee raw 的 `release/update-manifest.json`（约 1.3s，含到 `raw.giteeusercontent.com` 的 302 跳转），失败才回退 GitHub Releases API。② **缺资产也算该源不可用** —— 某个源清单拿到了却没有本端资产（例如镜像漏发），会继续尝试下一个源，而不是静默判「无更新」让用户永远收不到。③ **下载源跟着清单走** —— 清单来自 Gitee 就从 Gitee Release 附件下（不再先花时间在 GitHub 上试），慢/失败时备用源自动变成 GitHub；换源仍要求 `versionCode` 完全相等，绝不用旧包降级覆盖。④ **失败快速回退** —— 主源单独用 8s 连接 / 20s 读取 / 2 次重试（原先 15s/45s/4 次），Gitee 抽风时 10 秒内就切 GitHub，不用干等一分钟。⑤ 文案同步：「正在从国内镜像下载…」改为「正在从备用源下载…」，桌面端本地兜底目录说明改为「网络更新失败时兜底」。**零 DB 改动、零迁移、备份格式不变**；desktopTest **134** 全绿；字阶 749 点全绿。</blockquote>
 

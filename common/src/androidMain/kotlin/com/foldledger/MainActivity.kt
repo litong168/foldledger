@@ -7,7 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import com.foldledger.platform.DbGuard
 import com.foldledger.ui.nav.AppRoot
+import com.foldledger.ui.screens.DbTooNewScreen
+import com.foldledger.ui.theme.FoldLedgerTheme
 import com.foldledger.util.FrameRate
 
 /**
@@ -35,6 +38,15 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         super.onCreate(savedInstanceState)
+
+        // v16.9.4：库由更高版本创建（手装了旧版安装包）→ 显示一句能看懂的提示。
+        // 绝不能往下走：AppRoot 一碰数据库就会抛异常闪退，用户连"为什么"都看不到。
+        DbGuard.tooNew?.let {
+            setContent {
+                FoldLedgerTheme { DbTooNewScreen(onExit = { finishAffinity() }) }
+            }
+            return
+        }
 
         handleIntent(intent)
 

@@ -46,8 +46,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
-actual fun createAppDatabase(): AppDatabase =
-    Room.databaseBuilder(
+actual fun createAppDatabase(): AppDatabase {
+    // 第二道防线：万一启动入口漏了检查，这里也不让 Room 去撞降级（撞了就是闪退）。
+    DbGuard.checkOrThrow()
+    return Room.databaseBuilder(
         ServiceLocator.appContext,
         AppDatabase::class.java,
         AppDatabase.DB_NAME
@@ -56,6 +58,32 @@ actual fun createAppDatabase(): AppDatabase =
         .addMigrations(*AppDatabase.MIGRATIONS.toTypedArray())
         // ⚠️ 绝不能加 fallbackToDestructiveMigration：缺迁移时它会把老用户整库清空。
         .build()
+}
+
+/**
+ * 只读打开库文件读 `PRAGMA user_version`。
+ *
+ * ⚠️ 一定不能用 `SQLiteOpenHelper`：它会在打开时自己触发 onUpgrade/onDowngrade，
+ * 而我们要的恰恰是"在不惊动迁移的前提下先看版本"。裸 `SQLiteDatabase.openDatabase`
+ * 不做版本检查。读失败一律返回 0（宁可漏拦，也不能误拦让用户打不开）。
+ */
+actual fun readStoredDbVersion(): Int {
+    val file = runCatching {
+        ServiceLocator.appContext.getDatabasePath(AppDatabase.DB_NAME)
+    }.getOrNull() ?: return 0
+    if (!file.exists()) return 0
+    return runCatching {
+        android.database.sqlite.SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+        ).use { db ->
+            db.rawQuery("PRAGMA user_version", null).use { c ->
+                if (c.moveToFirst()) c.getInt(0) else 0
+            }
+        }
+    }.getOrDefault(0)
+}
 
 actual suspend fun <R> AppDatabase.runInDbTransaction(block: suspend () -> R): R =
     useWriterConnection { tx ->

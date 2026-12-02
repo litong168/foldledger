@@ -7,6 +7,8 @@ import com.foldledger.data.prefs.AppPreferences
 import com.foldledger.data.repo.LedgerRepository
 import com.foldledger.data.sync.SyncEngine
 import com.foldledger.data.sync.SyncManager
+import com.foldledger.platform.DbGuard
+import com.foldledger.platform.DbTooNewException
 import com.foldledger.platform.createAppDatabase
 import com.foldledger.platform.createPreferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,14 @@ actual object ServiceLocator {
 
     @Volatile
     private var initialized = false
+
+    /**
+     * 数据库由更高版本创建 → 本进程不再初始化任何依赖。
+     * 置位后 [init] 直接返回，避免 WorkManager / 桌面组件（无 Activity 的进程）
+     * 反复进来重新抛异常；UI 侧由 [DbGuard.tooNew] 决定显示提示页。
+     */
+    @Volatile
+    private var dbBlocked = false
 
     private lateinit var _db: AppDatabase
 
@@ -47,10 +57,17 @@ actual object ServiceLocator {
     actual val syncManager: SyncManager get() = _syncManager
 
     actual fun init() {
-        if (initialized) return
+        if (initialized || dbBlocked) return
         synchronized(this) {
-            if (initialized) return
-            _db = createAppDatabase()
+            if (initialized || dbBlocked) return
+            _db = try {
+                createAppDatabase()
+            } catch (e: DbTooNewException) {
+                // 装了旧版去开新库：不闪退，记下来让界面给提示（数据原样保留）。
+                DbGuard.tooNew = e
+                dbBlocked = true
+                return
+            }
             _repository = LedgerRepository(_db)
             _preferences = AppPreferences(createPreferencesDataStore())
             _syncManager = SyncManager(_repository, _preferences, SyncEngine(_db), syncScope)

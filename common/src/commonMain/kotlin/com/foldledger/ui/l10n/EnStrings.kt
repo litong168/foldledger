@@ -799,5 +799,9 @@ object EnStrings {
         "自定义图标与颜色" to "Custom icon & color",
         "正在从备用源下载…" to "Downloading from fallback source...",
         "本地更新来源目录（网络更新失败时兜底）" to "Local update source folder (fallback when network update fails)",
+        "数据来自更新版本" to "This data is from a newer version",
+        "这份账本已被更高版本的滴水记账打开过，当前版本太旧，无法读取。" to "This ledger was opened by a newer version of Drip Ledger; the current version is too old to read it.",
+        "数据没有丢失，仍完整保存在本机。请安装最新版本后再打开。" to "Your data is not lost — it is still intact on this device. Please install the latest version and try again.",
+        "退出" to "Quit",
     )
 }

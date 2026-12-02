@@ -13,6 +13,36 @@ import com.foldledger.ui.vm.BackupViewModel
 expect fun createAppDatabase(): AppDatabase
 
 /**
+ * 读取磁盘上数据库文件的 schema 版本（SQLite 的 `user_version`）。
+ * 文件不存在、或读取失败一律返回 0（= 当作新库，不拦截）。
+ *
+ * 为什么需要它：MSI 实测**允许降级安装**（jpackage 的 `JpAllowDowngrades` 没挡住），
+ * 用户手装旧版后，旧程序会打开新库。Room 不支持降级迁移、我们又没有
+ * `fallbackToDestructiveMigration`，结果就是启动即闪退 —— 数据没丢，但用户打不开。
+ * 所以在建库之前先看一眼版本号，超了就显示可读的提示。
+ */
+expect fun readStoredDbVersion(): Int
+
+/** 数据库由更新版本的 App 创建，本程序无法打开（必须提示，不能崩）。 */
+class DbTooNewException(val storedVersion: Int) :
+    Exception("数据库 schema v$storedVersion 高于本程序支持的 v${AppDatabase.SCHEMA_VERSION}")
+
+/**
+ * 启动期致命状态。Android 的 `Application.onCreate` 里记录，`MainActivity` 据此
+ * 显示提示页而不是白屏闪退；桌面端直接弹系统对话框后退出，用不到这个。
+ */
+object DbGuard {
+    @Volatile
+    var tooNew: DbTooNewException? = null
+
+    /** 建库前调用：版本过高则抛 [DbTooNewException]，让调用方决定怎么提示。 */
+    fun checkOrThrow() {
+        val stored = readStoredDbVersion()
+        if (stored > AppDatabase.SCHEMA_VERSION) throw DbTooNewException(stored)
+    }
+}
+
+/**
  * 事务包装：Android 用 room-ktx 的原生 withTransaction（既有行为完全不变）；
  * 桌面用 Room KMP 的写连接事务（M1 验证语义，M4 同步前再做事务一致性测试）。
  */

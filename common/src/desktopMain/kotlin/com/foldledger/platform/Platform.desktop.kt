@@ -27,8 +27,10 @@ private val dataDir: File by lazy {
     File(System.getProperty("user.home"), ".foldledger").apply { mkdirs() }
 }
 
-actual fun createAppDatabase(): AppDatabase =
-    Room.databaseBuilder(
+actual fun createAppDatabase(): AppDatabase {
+    // 第二道防线（main 里已提前拦过一次）：撞上降级 Room 会直接抛，界面连提示都来不及给。
+    DbGuard.checkOrThrow()
+    return Room.databaseBuilder(
         name = File(dataDir, AppDatabase.DB_NAME).absolutePath,
         factory = { AppDatabase_Impl() }
     )
@@ -36,6 +38,33 @@ actual fun createAppDatabase(): AppDatabase =
         .addMigrations(*AppDatabase.MIGRATIONS.toTypedArray())
         // ⚠️ 绝不能加 fallbackToDestructiveMigration：缺迁移时它会把老用户整库清空。
         .build()
+}
+
+/** 用 bundled driver 直接读 `PRAGMA user_version`，不经过 Room（避免触发迁移）。 */
+actual fun readStoredDbVersion(): Int =
+    readDbVersionFromFile(File(dataDir, AppDatabase.DB_NAME).absolutePath)
+
+/**
+ * 读指定库文件的 schema 版本；文件不存在/损坏/被占用一律返回 0。
+ * 单独抽出来是为了能在 desktopTest 里造临时库验证（[readStoredDbVersion] 读的是用户真实数据）。
+ */
+internal fun readDbVersionFromFile(path: String): Int {
+    val file = File(path)
+    if (!file.isFile) return 0
+    return runCatching {
+        val conn = BundledSQLiteDriver().open(file.absolutePath)
+        try {
+            val st = conn.prepare("PRAGMA user_version")
+            try {
+                if (st.step()) st.getInt(0) else 0
+            } finally {
+                st.close()
+            }
+        } finally {
+            conn.close()
+        }
+    }.getOrDefault(0)
+}
 
 actual suspend fun <R> AppDatabase.runInDbTransaction(block: suspend () -> R): R =
     withContext(Dispatchers.IO) {

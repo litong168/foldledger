@@ -15,7 +15,10 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.foldledger.ServiceLocator
+import com.foldledger.data.db.AppDatabase
 import com.foldledger.data.prefs.AppPreferences
+import com.foldledger.platform.DbGuard
+import com.foldledger.platform.DbTooNewException
 import com.foldledger.ui.nav.AppRoot
 import com.foldledger.ui.theme.FoldLedgerTheme
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +57,23 @@ fun main(args: Array<String>) {
     // 已有实例在跑 → 唤醒它的窗口（尽力而为）→ 本进程直接退出。
     if (!SingleInstance.acquire()) {
         SingleInstance.notifyShow()
+        return
+    }
+    // v16.9.4：库由更高版本创建（用户手装了旧版安装包）→ 弹一句能看懂的提示后退出。
+    // 放在 application{} 之前：一旦 ServiceLocator.init() 跑了，Room 找不到降级迁移会直接抛，
+    // 那时连窗口都来不及建，用户只看到"双击没反应"。
+    try {
+        DbGuard.checkOrThrow()
+    } catch (e: DbTooNewException) {
+        javax.swing.JOptionPane.showMessageDialog(
+            null,
+            "这份账本已被更高版本的滴水记账打开过。\n\n" +
+                "数据库版本：v${e.storedVersion}（本版本只支持到 v${AppDatabase.SCHEMA_VERSION}）\n" +
+                "当前版本无法读取它，但数据没有丢失，仍完整保存在本机。\n\n" +
+                "请安装最新版本后再打开。",
+            "滴水记账",
+            javax.swing.JOptionPane.ERROR_MESSAGE
+        )
         return
     }
     application {
