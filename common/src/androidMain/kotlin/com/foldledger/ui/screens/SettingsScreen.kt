@@ -127,7 +127,13 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = side, end = side, top = Space.sm, bottom = Space.huge
+                start = side,
+                end = side,
+                top = Space.sm,
+                // ⚠️ v16.9.3：底部必须让开悬浮底栏胶囊。胶囊是「内容高 52dp + 上 4dp + 下 12dp + 手势条 ~24dp
+                // ≈ 92dp」浮在内容上方的，Scaffold 不给内容留位。原来只留 Space.huge(36dp)，
+                // 滚到底时最后一行「更多设置」正好压在胶囊下面，看得见却点不到（真机 400×869dp 实测）。
+                bottom = Space.huge + 56.dp
             ),
             verticalArrangement = Arrangement.spacedBy(Space.gapSection)
         ) {
