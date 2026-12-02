@@ -69,13 +69,18 @@ def sync_commit(sha, base_tree):
     entries = []
     for row in diff:
         status, path = row.split("\t", 1)
-        if status != "M":
-            raise SystemExit(f"{sha}: 只支持修改，遇到 {status} {path}")
+        if status == "D":
+            # 删除：tree 条目给 null sha
+            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
+            print(f"  delete {path}")
+            continue
+        if status not in ("A", "M"):
+            raise SystemExit(f"{sha}: 不支持的状态 {status} {path}")
         blob = git("show", f"{sha}:{path}")
         created = gh("POST", f"{API}/git/blobs",
                      {"content": base64.b64encode(blob).decode(), "encoding": "base64"})
         entries.append({"path": path, "mode": "100644", "type": "blob", "sha": created["sha"]})
-        print(f"  blob {path} -> {created['sha'][:8]} ({len(blob)}B)")
+        print(f"  {'add' if status == 'A' else 'blob'} {path} -> {created['sha'][:8]} ({len(blob)}B)")
 
     new_tree = gh("POST", f"{API}/git/trees", {"base_tree": base_tree, "tree": entries})["sha"]
     print(f"  tree {new_tree[:8]} (本地 {tree[:8]}) {'一致' if new_tree == tree else '不一致!'}")
