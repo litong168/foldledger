@@ -18,7 +18,7 @@ OWNER, REPO = "litong168", "foldledger"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 BRANCH = "main"
 
-COMMITS = ["9683bcc"]
+COMMITS = sys.argv[1:]  # 留空则自动取「远端 HEAD..本地 HEAD」之间尚未推送的提交
 
 
 def gh(method, url, payload=None, raw=False):
@@ -94,6 +94,12 @@ def sync_commit(sha, base_tree):
 ref = gh("GET", f"{API}/git/ref/heads/{BRANCH}")
 print("远端", BRANCH, "=", ref["object"]["sha"])
 head = ref["object"]["sha"]
+if not COMMITS:
+    COMMITS = git("rev-list", "--reverse", f"{head}..HEAD").decode().split()
+    if not COMMITS:
+        print("远端已是最新，无需推送")
+        sys.exit(0)
+    print("待推送：", " ".join(c[:8] for c in COMMITS))
 # 基准树取远端当前 HEAD 的树：远端还没我们本地的 tree 对象
 base = gh("GET", f"{API}/git/commits/{head}")["tree"]["sha"]
 for c in COMMITS:
