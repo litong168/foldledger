@@ -253,7 +253,9 @@ interface TransactionDao {
 
     @Query(
         """
-        SELECT strftime('%Y-%m', occurredAt / 1000, 'unixepoch', 'localtime') AS month,
+        -- v16.12 账期：occurredAt 前移 shiftMillis 后再取年月，
+        -- 25 号起的账期里 1/25 的流水会归到 1 月（见 DateExt.monthShiftMillis）
+        SELECT strftime('%Y-%m', (occurredAt - :shiftMillis) / 1000, 'unixepoch', 'localtime') AS month,
                direction AS direction,
                IFNULL(SUM(amountCents),0) AS totalCents
         FROM transactions
@@ -262,7 +264,7 @@ interface TransactionDao {
         ORDER BY month ASC
         """
     )
-    fun observeMonthlyTotals(ledgerId: Long): Flow<List<MonthTotal>>
+    fun observeMonthlyTotals(ledgerId: Long, shiftMillis: Long): Flow<List<MonthTotal>>
 
     @Query(
         """

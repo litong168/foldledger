@@ -766,7 +766,10 @@ class StatsViewModel(
      * 原来两处各调一次 `repo.monthlyTotals(ledgerId)`，同一条全表 GROUP BY 注册两个 observer。
      */
     private val monthlyTotals: StateFlow<List<MonthTotal>> =
-        repo.monthlyTotals(ledgerId).stateIn(viewModelScope, STOP_EAGER, emptyList())
+        // v16.12 账期：分组键跟着「每月几号开始」走，改设置要重新查一次
+        DateExt.monthStartDayFlow
+            .flatMapLatest { repo.monthlyTotals(ledgerId, DateExt.monthShiftMillis) }
+            .stateIn(viewModelScope, STOP_EAGER, emptyList())
 
     val monthlyTrend: StateFlow<List<MonthTotal>> = monthlyTotals
 
@@ -977,12 +980,12 @@ private fun buildCheckup(
     }
 
     // ③ 月末预测：只有"看的是本月"才有意义（翻上月时不该预测）
-    val nowStart = DateExt.startOfMonth(System.currentTimeMillis())
+    // v16.12：已过天数 / 账期长度都按账期算 —— 25 号起的账期里 12/3 是"第 9 天"
+    val now = System.currentTimeMillis()
+    val nowStart = DateExt.startOfMonth(now)
     if (monthStart == nowStart) {
-        val cal = Calendar.getInstance()
-        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
-        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val passed = dayOfMonth.coerceAtLeast(1)
+        val daysInMonth = ((DateExt.endOfMonth(now) - nowStart) / 86_400_000L).toInt() + 1
+        val passed = ((DateExt.startOfDay(now) - nowStart) / 86_400_000L).toInt() + 1
         // 头两天样本太少，预测会离谱
         if (cur > 0L && passed >= 3) {
             val daily = cur / passed
@@ -997,7 +1000,7 @@ private fun buildCheckup(
                     )
                 } else {
                     val remain = budgetCents - cur
-                    val left = (daysInMonth - dayOfMonth + 1).coerceAtLeast(1)
+                    val left = (daysInMonth - passed + 1).coerceAtLeast(1)
                     out += CheckupLine(
                         "✅",
                         "预算还剩 ${Money.format(remain)}",

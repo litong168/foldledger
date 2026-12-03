@@ -224,7 +224,12 @@ fun AppRoot(pendingQuickAdd: MutableState<Boolean> = mutableStateOf(false)) {
     // settings 是唯一数据源；语言变化 → settings 流发新值 → 本函数重组 → SideEffect 更新
     // L10n.language → 所有读过 t() 的 Composable 因依赖该 Snapshot 状态而重组、取到新文案。
     val language = Language.fromCode(settings.language)
-    androidx.compose.runtime.SideEffect { L10n.current = language }
+    val monthStartDay = settings.monthStartDay
+    androidx.compose.runtime.SideEffect {
+        L10n.current = language
+        // v16.12 账期：所有 startOfMonth/endOfMonth 的口径都跟着这个值走
+        com.foldledger.util.DateExt.monthStartDay = monthStartDay
+    }
 
     FoldLedgerTheme(settings = settings) {
         CompositionLocalProvider(LocalGlassGlow provides remember { GlassGlowController() }) {

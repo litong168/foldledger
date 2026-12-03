@@ -15,6 +15,7 @@ import com.foldledger.util.RecurringDetector
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -114,7 +115,9 @@ class InsightViewModel(
 
     /** 近 6 个月支出（按月） */
     val expenseTrend: StateFlow<List<MonthTotal>> =
-        repo.monthlyTotals(ledgerId)
+        // v16.12 账期：分组键跟「每月几号开始」走
+        com.foldledger.util.DateExt.monthStartDayFlow
+            .flatMapLatest { repo.monthlyTotals(ledgerId, com.foldledger.util.DateExt.monthShiftMillis) }
             .map { list ->
                 list.filter { it.direction == Direction.EXPENSE }
                     .sortedBy { it.month }

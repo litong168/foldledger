@@ -57,6 +57,10 @@ actual fun MoreSettingsCards(
         LanguageCard(current = Language.fromCode(settings.language)) { lang ->
             appVm.setLanguage(lang.code)
         }
+        // v16.12：账期（每月几号开始）—— 统计/预算/日历共用这一个口径
+        MonthStartDayCard(current = settings.monthStartDay) { day ->
+            appVm.setMonthStartDay(day)
+        }
         // v16.6：关于卡加捐赠入口（不打扰、不捆绑功能）
         val showDonation = remember { mutableStateOf(false) }
         SectionCard(overline = t("关于"), title = t("滴水记账")) {

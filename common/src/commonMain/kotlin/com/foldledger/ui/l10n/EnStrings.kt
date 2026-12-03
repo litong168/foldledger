@@ -826,5 +826,10 @@ object EnStrings {
         "收据" to "Receipt",
         "这张图读不出来，换一张试试" to "This image can't be read, try another one",
         "图片 (jpg / png / webp)" to "Images (jpg / png / webp)",
+        "账期" to "Billing period",
+        "每月开始于" to "Month starts on",
+        "统计、预算、消费日历都按这个口径切月" to "Stats, budgets and the calendar all cut months this way",
+        "1号 · 自然月" to "1st · calendar month",
+        "比如选 25 号：12/25~1/24 的流水都算「1 月」" to "E.g. pick the 25th: 12/25~1/24 counts as \"January\"",
     )
 }

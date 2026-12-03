@@ -498,7 +498,8 @@ class LedgerRepository(
     fun categoryTotals(ledgerId: Long, direction: Int, from: Long, to: Long) =
         txnDao.observeCategoryTotals(ledgerId, direction, from, to)
 
-    fun monthlyTotals(ledgerId: Long) = txnDao.observeMonthlyTotals(ledgerId)
+    fun monthlyTotals(ledgerId: Long, shiftMillis: Long = 0L) =
+        txnDao.observeMonthlyTotals(ledgerId, shiftMillis)
 
     fun dailyTotals(ledgerId: Long, direction: Int, from: Long, to: Long) =
         txnDao.observeDailyTotals(ledgerId, direction, from, to)

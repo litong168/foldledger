@@ -1,7 +1,8 @@
 package com.foldledger.util
 
-import java.util.Calendar
 import java.util.concurrent.TimeUnit
+
+
 
 /**
  * 记账节奏（v16.11）：连续记账天数、本月记账天数、最近一次记账时间。
@@ -64,17 +65,16 @@ object LedgerRhythm {
         )
     }
 
-    /** 本月剩余天数（含今天），用于「每天还能花」 */
+    /**
+     * 本账期剩余天数（含今天），用于「每天还能花」。
+     *
+     * v16.12：按账期算而不是自然月 —— 25 号起的账期里，12/3 的"剩余"
+     * 是到 1/24 为止，不是到 12/31。
+     */
     fun daysLeftInMonth(now: Long): Int {
-        val c = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val today = c.get(Calendar.DAY_OF_MONTH)
-        val last = c.getActualMaximum(Calendar.DAY_OF_MONTH)
-        return (last - today + 1).coerceAtLeast(1)
+        val next = DateExt.shiftMonth(now, 1)
+        val today = DateExt.startOfDay(now)
+        val days = ((next - today) / 86_400_000L).toInt()
+        return days.coerceAtLeast(1)
     }
 }

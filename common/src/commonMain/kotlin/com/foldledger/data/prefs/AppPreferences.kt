@@ -129,7 +129,10 @@ data class AppSettings(
     val lastUpdateCheckAt: Long = 0L,
     // ---------- 界面语言（v16.7.0）----------
     /** 界面语言代码："zh" 简体中文（默认）/ "en" English */
-    val language: String = "zh"
+    val language: String = "zh",
+
+    /** v16.12 账期：每月几号开始（1~28）。1 = 自然月 */
+    val monthStartDay: Int = 1
 )
 
 /** 触感强度档位（v5.0） */
@@ -199,6 +202,7 @@ class AppPreferences(private val dataStore: DataStore<Preferences>) {
         val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
         // 界面语言
         val LANGUAGE = stringPreferencesKey("language")
+        val MONTH_START_DAY = intPreferencesKey("month_start_day")
     }
 
     val settings: Flow<AppSettings> = dataStore.data.map { p ->
@@ -243,7 +247,8 @@ class AppPreferences(private val dataStore: DataStore<Preferences>) {
             autoCheckUpdate = p[Keys.AUTO_CHECK_UPDATE] ?: true,
             skippedVersionCode = p[Keys.SKIPPED_VERSION_CODE] ?: -1,
             lastUpdateCheckAt = p[Keys.LAST_UPDATE_CHECK_AT] ?: 0L,
-            language = p[Keys.LANGUAGE] ?: "zh"
+            language = p[Keys.LANGUAGE] ?: "zh",
+            monthStartDay = (p[Keys.MONTH_START_DAY] ?: 1).coerceIn(1, 28)
         )
     }
 
@@ -404,4 +409,8 @@ class AppPreferences(private val dataStore: DataStore<Preferences>) {
 
     // ---- 界面语言 ----
     suspend fun setLanguage(code: String) = dataStore.edit { it[Keys.LANGUAGE] = code }
+
+    /** v16.12：改账期起始日（1~28） */
+    suspend fun setMonthStartDay(day: Int) =
+        dataStore.edit { it[Keys.MONTH_START_DAY] = day.coerceIn(1, 28) }
 }

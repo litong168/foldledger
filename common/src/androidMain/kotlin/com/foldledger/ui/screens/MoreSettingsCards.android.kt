@@ -55,6 +55,12 @@ actual fun MoreSettingsCards(
                 appVm.setLanguage(lang.code)
             }
         }
+        // v16.12：账期（每月几号开始）—— 统计/预算/日历共用这一个口径
+        item {
+            MonthStartDayCard(current = settings.monthStartDay) { day ->
+                appVm.setMonthStartDay(day)
+            }
+        }
         item { FoldAdaptationCard(env) }
         item { AboutCard() }
     }

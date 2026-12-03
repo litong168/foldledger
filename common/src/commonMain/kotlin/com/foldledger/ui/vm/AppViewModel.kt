@@ -183,6 +183,10 @@ class AppViewModel(
     /** 界面语言："zh" / "en"。settings 流会把新值推给 AppRoot 的 LocalLanguage。 */
     fun setLanguage(code: String) = viewModelScope.launch { ServiceLocator.preferences.setLanguage(code) }
 
+    /** v16.12：改账期起始日（1~28） */
+    fun setMonthStartDay(day: Int) =
+        viewModelScope.launch { ServiceLocator.preferences.setMonthStartDay(day) }
+
     fun setHighRefreshRate(v: Boolean) =
         viewModelScope.launch { ServiceLocator.preferences.setHighRefreshRate(v) }
 
