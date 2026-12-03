@@ -63,6 +63,7 @@ import com.foldledger.ui.theme.LocalDirectionColors
 import com.foldledger.ui.theme.Radius
 import com.foldledger.ui.theme.Space
 import com.foldledger.ui.vm.AccountViewModel
+import com.foldledger.util.AccountBalance
 import com.foldledger.util.CreditCycle
 import com.foldledger.util.DateExt
 import com.foldledger.util.Money
@@ -95,6 +96,9 @@ fun AccountManageScreen(
     val allTxns by vm.transactions.collectAsStateWithLifecycle()
     /** v16.13：点「流水」看这个账户的钱怎么动的 */
     var flowsFor by remember { mutableStateOf<AccountEntity?>(null) }
+
+    /** v16.14：对账 —— 输入银行真实余额，记一笔调整把账面拉平 */
+    var reconcileFor by remember { mutableStateOf<AccountEntity?>(null) }
 
     /** null = 关闭；id=0 表示新建 */
     var editing by remember { mutableStateOf<AccountEntity?>(null) }
@@ -162,7 +166,8 @@ fun AccountManageScreen(
                             credit = creditInfo[acc.id],
                             onClick = { editing = acc },
                             onDelete = { deleting = acc },
-                            onFlows = { flowsFor = acc }
+                            onFlows = { flowsFor = acc },
+                            onReconcile = { reconcileFor = acc }
                         )
                     }
                 }
@@ -231,7 +236,9 @@ fun AccountManageScreen(
     if (flowsAcc != null) {
         val dc = LocalDirectionColors.current
         val flows = remember(flowsAcc.id, allTxns) {
-            allTxns.filter { it.accountId == flowsAcc.id && it.deletedAt == 0L }
+            // v16.14：involves 而不是 accountId == —— 转入侧的转账原来整行看不见，
+            // 钱进来了流水里却没有，对账时根本查不了
+            allTxns.filter { AccountBalance.involves(it, flowsAcc.id) }
                 .sortedByDescending { it.occurredAt }
                 .take(30)
         }
@@ -277,12 +284,15 @@ fun AccountManageScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
+                            // v16.14：符号按"对本账户的净影响"算 —— 转入侧的转账是 +，
+                            // 原来按 direction 只会显示 −
+                            val delta = AccountBalance.signedDelta(t0, acc.id)
                             Text(
-                                (if (t0.direction == Direction.INCOME) "+" else "-") +
-                                    Money.format(t0.amountCents),
+                                (if (delta >= 0) "+" else "-") +
+                                    Money.format(kotlin.math.abs(delta)),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (t0.direction == Direction.INCOME) dc.income else dc.expense
+                                color = if (delta >= 0) dc.income else dc.expense
                             )
                         }
                     }
@@ -296,6 +306,85 @@ fun AccountManageScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickableScale(pressedScale = 0.92f) { flowsFor = null }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        )
+    }
+
+    reconcileFor?.let { acc ->
+        val book = balances[acc.id] ?: acc.initialBalanceCents
+        var actualText by remember(acc.id) {
+            mutableStateOf(if (book != 0L) Money.centsToPlain(book) else "")
+        }
+        val actual = Money.parseToCents(actualText)
+        val diff = if (actual != null) actual - book else null
+        val dc = LocalDirectionColors.current
+        GlassDialog(
+            onDismissRequest = { reconcileFor = null },
+            title = { Text(t("对账") + " · ${acc.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "账面余额 ${Money.format(book)}（按流水实时推算）",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = actualText,
+                        onValueChange = { actualText = it },
+                        label = { Text(t("银行真实余额（元，可为负）")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    when {
+                        diff == null -> Text(
+                            t("输入银行 App 里的真实余额，差额会自动算出来"),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        diff == 0L -> Text(
+                            t("账实相符，无需调整"),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = dc.income
+                        )
+                        else -> Text(
+                            (if (diff > 0) t("账面少记") else t("账面多记")) +
+                                " ${Money.format(kotlin.math.abs(diff))} · " +
+                                t("保存将记一笔「余额调整」把账面拉平"),
+                            fontSize = 12.sp,
+                            color = if (diff > 0) dc.income else dc.expense
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Text(
+                    t("记一笔调整"),
+                    color = if (diff != null && diff != 0L) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickableScale(pressedScale = 0.92f) {
+                            if (actual != null && diff != null && diff != 0L) {
+                                vm.reconcile(acc.id, book, actual)
+                                reconcileFor = null
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            },
+            dismissButton = {
+                Text(
+                    t("取消"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickableScale(pressedScale = 0.92f) { reconcileFor = null }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
@@ -378,7 +467,9 @@ private fun AccountRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     /** v16.13：查看这个账户的流水 */
-    onFlows: () -> Unit = {}
+    onFlows: () -> Unit = {},
+    /** v16.14：对账 —— 用银行真实余额核对账面 */
+    onReconcile: () -> Unit = {}
 ) {
     val dc = LocalDirectionColors.current
     SurfaceCard(
@@ -512,6 +603,18 @@ private fun AccountRow(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .clickableScale(pressedScale = 0.9f) { onFlows() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+                // v16.14：流水看完顺手对账 —— 银行 App 的真实余额输进来，
+                // 差多少记一笔「余额调整」拉平，不用回头一条条找漏记
+                Text(
+                    t("对账"),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickableScale(pressedScale = 0.9f) { onReconcile() }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
                 Text(

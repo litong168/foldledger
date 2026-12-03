@@ -831,5 +831,13 @@
  "放弃这笔记录？": "Discard this entry?",
  "还没保存的金额、备注会丢掉。": "Unsaved amount and notes will be lost.",
  "放弃": "Discard",
- "继续编辑": "Keep editing"
+ "继续编辑": "Keep editing",
+ "对账": "Reconcile",
+ "银行真实余额（元，可为负）": "Real bank balance (CNY, can be negative)",
+ "输入银行 App 里的真实余额，差额会自动算出来": "Enter the real balance from your bank app; the difference is computed automatically",
+ "账实相符，无需调整": "Books match reality, no adjustment needed",
+ "账面少记": "Books under-recorded",
+ "账面多记": "Books over-recorded",
+ "保存将记一笔「余额调整」把账面拉平": "Saving records a \"balance adjustment\" to level the books",
+ "记一笔调整": "Record adjustment"
 }

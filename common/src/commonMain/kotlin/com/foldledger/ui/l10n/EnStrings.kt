@@ -836,5 +836,13 @@ object EnStrings {
         "还没保存的金额、备注会丢掉。" to "Unsaved amount and notes will be lost.",
         "放弃" to "Discard",
         "继续编辑" to "Keep editing",
+        "对账" to "Reconcile",
+        "银行真实余额（元，可为负）" to "Real bank balance (CNY, can be negative)",
+        "输入银行 App 里的真实余额，差额会自动算出来" to "Enter the real balance from your bank app; the difference is computed automatically",
+        "账实相符，无需调整" to "Books match reality, no adjustment needed",
+        "账面少记" to "Books under-recorded",
+        "账面多记" to "Books over-recorded",
+        "保存将记一笔「余额调整」把账面拉平" to "Saving records a \"balance adjustment\" to level the books",
+        "记一笔调整" to "Record adjustment",
     )
 }

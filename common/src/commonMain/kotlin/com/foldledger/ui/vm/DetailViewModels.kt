@@ -28,6 +28,7 @@ import com.foldledger.data.db.RecurringEntity
 import com.foldledger.data.db.TransactionEntity
 import com.foldledger.data.repo.LedgerRepository
 import com.foldledger.data.repo.missingRows
+import com.foldledger.util.AccountBalance
 import com.foldledger.util.AmountExpr
 import com.foldledger.util.CreditCycle
 import com.foldledger.util.DateExt
@@ -267,26 +268,9 @@ class LedgerDetailViewModel(
      */
     val accountBalances: StateFlow<List<Pair<AccountEntity, Long>>> =
         combine(accountsList, transactions) { accs, txns ->
-            // v16.3：一次遍历算完所有账户，替代 filter → groupBy → 每组两次 filter+sumOf
-            // （原来要建 3 个中间集合、对每笔流水判断 4 次）。口径分毫不变：
-            // initialBalance + Σ收入 − Σ支出，余额依旧不落库。
-            val sums = HashMap<Long, Long>()
-            txns.forEach { t ->
-                // v16.9：转账按两侧结算 —— 转出账户扣、转入账户加。
-                // 漏掉转入侧的话，卡对卡搬一次钱，资产总览就凭空少掉一笔。
-                if (t.direction == Direction.TRANSFER) {
-                    if (t.accountId > 0) {
-                        sums[t.accountId] = (sums[t.accountId] ?: 0L) - t.amountCents
-                    }
-                    if (t.transferAccountId > 0) {
-                        sums[t.transferAccountId] =
-                            (sums[t.transferAccountId] ?: 0L) + t.amountCents
-                    }
-                } else if (t.accountId > 0) {
-                    val delta = if (t.direction == Direction.INCOME) t.amountCents else -t.amountCents
-                    sums[t.accountId] = (sums[t.accountId] ?: 0L) + delta
-                }
-            }
+            // v16.14：口径收口 AccountBalance.deltas（转账两侧结算在这里原本就对，
+            // 但和资产账户页是两份实现、各算各的 —— 现在只此一份）。
+            val sums = AccountBalance.deltas(txns)
             accs.map { a -> a to (a.initialBalanceCents + (sums[a.id] ?: 0L)) }
         }.stateIn(viewModelScope, STOP_EAGER, emptyList())
 
@@ -1912,13 +1896,10 @@ class AccountViewModel(
      */
     val balances: StateFlow<Map<Long, Long>> =
         combine(accounts, repo.transactions(ledgerId)) { accs, txns ->
-            val sums = txns.filter { it.accountId > 0 }
-                .groupBy { it.accountId }
-                .mapValues { (_, v) ->
-                    val inc = v.filter { it.direction == Direction.INCOME }.sumOf { it.amountCents }
-                    val exp = v.filter { it.direction == Direction.EXPENSE }.sumOf { it.amountCents }
-                    inc - exp
-                }
+            // v16.14：口径收口 AccountBalance.deltas —— 原来这里只按 accountId
+            // 过滤、只认收/支，**转账完全没算**（明细页算了、本页没算），
+            // 卡对卡搬一次钱，这里余额纹丝不动，对账对不平也源于此。
+            val sums = AccountBalance.deltas(txns)
             accs.associate { a -> a.id to (a.initialBalanceCents + (sums[a.id] ?: 0L)) }
         }.stateIn(viewModelScope, STOP_EAGER, emptyMap())
 
@@ -1994,6 +1975,33 @@ class AccountViewModel(
     /** 删账户：先把它名下的流水退回「未指定」，再删账户（绝不连带删流水） */
     fun delete(accountId: Long) = viewModelScope.launch {
         repo.deleteAccount(accountId)
+    }
+
+    /**
+     * v16.14：对账 —— 输入银行真实余额，记一笔「余额调整」把账面拉平。
+     *
+     * 为什么是记一笔而不是改初始余额：改初始余额会把历史对账全部推翻
+     * （初始余额一动，之前所有推算全变），而调整流水自带时间戳，
+     * 这次对了就是对了，可追溯、可撤销（删掉这笔调整即可）。
+     *
+     * @return 落账的调整金额（分）；0 = 无需调整（账实相符或入参不合法）
+     */
+    fun reconcile(accountId: Long, bookCents: Long, actualCents: Long): Long {
+        val adj = AccountBalance.adjustment(bookCents, actualCents) ?: return 0L
+        viewModelScope.launch {
+            repo.addTransaction(
+                ledgerId = ledgerId,
+                categoryId = null,
+                categoryName = "余额调整",
+                categoryEmoji = "⚖️",
+                direction = adj.direction,
+                amountCents = adj.amountCents,
+                note = "对账调整",
+                occurredAt = System.currentTimeMillis(),
+                accountId = accountId
+            )
+        }
+        return adj.amountCents
     }
 
     companion object {
