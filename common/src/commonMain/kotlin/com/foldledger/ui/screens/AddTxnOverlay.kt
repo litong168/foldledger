@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +80,7 @@ import com.foldledger.ui.anim.Motion
 import com.foldledger.ui.anim.clickableScale
 import com.foldledger.ui.components.AppToastBus
 import com.foldledger.ui.components.CategoryIcon
+import com.foldledger.ui.components.GlassDialog
 import com.foldledger.ui.haptic.AppHaptics
 import com.foldledger.ui.theme.LiquidButton
 import com.foldledger.ui.theme.LocalDirectionColors
@@ -96,6 +98,7 @@ import com.foldledger.util.AmountExpr
 import com.foldledger.util.Receipts
 import com.foldledger.util.Tags
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.foldledger.util.DateExt
@@ -212,8 +215,35 @@ private fun TxnEditor(
     //   ② 更危险：先「编辑某笔」再取消 → form.editingId 残留，
     //      接下来新记的一笔会走 updateTransaction 分支，**把那笔旧流水覆盖掉**。
     // 现在每次打开都明确复位：编辑就载入，新建就清空。
+    //
+    // v16.13.1：退出守卫。真机上返回键紧挨着键盘，点遮罩也随时可能碰到 ——
+    // 以前一下就把没保存的金额/备注全扔了。判据是 vm.userEdited（用户入口
+    // setter 置位）：不能用"表单 != 打开时快照"，因为 reset 后「带出上次
+    // 分类/账户/递增读数」是异步填充的，快照判据会把自动带出误判成用户改动
+    // （真机实测：什么都没输也弹放弃确认）。
+    var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(editTxnId) {
-        if (editTxnId != null) vm.loadForEdit(editTxnId) else vm.reset()
+        if (editTxnId != null) {
+            vm.loadForEdit(editTxnId)
+            // loadForEdit 是异步的：等 form 真正载完（editingId 就位）再放行
+            snapshotFlow { vm.form }.first { it.editingId == editTxnId }
+        } else {
+            vm.reset()
+        }
+    }
+    val dirty = vm.userEdited
+    val guardedDismiss: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
+    // AppOverlay 的关闭拦截（返回键/点遮罩）：脏表单先把真动作挂起，等用户拍板。
+    // 拍板「放弃」再执行 proceed（带退场动画）；「取消」按钮没有 proceed 可挂，
+    // 退回 guardedDismiss 直接问。
+    var pendingDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val interceptDismiss: (proceed: () -> Unit) -> Unit = { proceed ->
+        if (dirty) {
+            pendingDismiss = proceed
+            confirmDiscard = true
+        } else {
+            proceed()
+        }
     }
 
     val visibleCategories = categories.filter { it.direction == form.direction }
@@ -227,6 +257,8 @@ private fun TxnEditor(
         vm.save(targetSupportsReimburse, keepContext = continuous) {
             if (continuous) {
                 AddTxnUiState.savedCount++
+                // vm.save 内部已 reset(keepContext) → userEdited 清零，
+                // 连续记账后点「取消」不会被退出守卫误拦
             } else {
                 onSaved()
                 onDismiss()
@@ -257,43 +289,20 @@ private fun TxnEditor(
                 AppOverlay(
                     env = env,
                     onDismiss = onDismiss,
+                    interceptDismiss = interceptDismiss,
                     leadingContent = {
-                        PickArea(
+                        TxnPickArea(
+                            vm = vm, form = form, scene = scene,
+                            categories = visibleCategories, templates = templates,
+                            projects = projects, showProjects = showProjectRow,
+                            accounts = accounts, allLedgers = allLedgers,
+                            ledgerName = ledger?.name ?: "",
+                            ledgerEmoji = ledger?.emoji ?: "📒",
+                            tagLibrary = tagLibrary, onPick = onPick,
+                            onOpenDatePicker = onOpenDatePicker,
                             title = if (editTxnId == null) t("选择分类") else t("编辑这一笔"),
                             subtitle = "${ledger?.emoji ?: "📒"} ${ledger?.name ?: ""} · ${scene.name}",
-                            form = form,
-                            scene = scene,
-                            categories = visibleCategories,
-                            templates = templates,
-                            projects = projects,
-                            onProject = vm::setProject,
-                            showProjects = showProjectRow,
-                            accounts = accounts,
-                            onAccount = vm::setAccount,
-                            onTransferAccount = vm::setTransferAccount,
-                            allLedgers = allLedgers,
-                            currentLedgerName = ledger?.name ?: "",
-                            currentLedgerEmoji = ledger?.emoji ?: "📒",
-                            showLedgerPicker = true, // v10.5：新建也可换账本，不限编辑
-                            onSetTargetLedger = vm::setTargetLedger,
-                            onApplyTemplate = vm::applyTemplate,
-                            onSaveTemplate = {
-                                val ok = vm.saveTemplate("")
-                                AppToastBus.show(if (ok) t("已存为模板，下次一点就用") else t("先填金额、选好分类再存模板"))
-                            },
-                            columns = 6,
-                            compact = false,
-                            onDirection = vm::setDirection,
-                            onPick = onPick,
-                            onExtra = vm::setExtra,
-                            onNote = vm::setNote,
-            onTagToggle = vm::toggleTag,
-            tagLibrary = tagLibrary,
-            onAddPhoto = vm::addPhoto,
-            onRemovePhoto = vm::removePhoto,
-                            onBackdate = vm::backdate,
-                            onOpenPicker = onOpenDatePicker,
-                            scrollable = true,
+                            columns = 6, compact = false,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -322,45 +331,23 @@ private fun TxnEditor(
                 AppOverlay(
                     env = env,
                     onDismiss = onDismiss,
+                    interceptDismiss = interceptDismiss,
                     leadingContent = {
-                        PickArea(
-                            title = if (editTxnId == null) t("选择分类") else t("编辑这一笔"),
-                            subtitle = "${ledger?.emoji ?: "📒"} ${ledger?.name ?: ""} · ${scene.name}",
-                            form = form,
-                            scene = scene,
-                            categories = visibleCategories,
-                            templates = templates,
-                            projects = projects,
-                            onProject = vm::setProject,
-                            showProjects = showProjectRow,
-                            accounts = accounts,
-                            onAccount = vm::setAccount,
-                            onTransferAccount = vm::setTransferAccount,
-                            allLedgers = allLedgers,
-                            currentLedgerName = ledger?.name ?: "",
-                            currentLedgerEmoji = ledger?.emoji ?: "📒",
-                            showLedgerPicker = true,
-                            onSetTargetLedger = vm::setTargetLedger,
-                            onApplyTemplate = vm::applyTemplate,
-                            onSaveTemplate = {
-                                val ok = vm.saveTemplate("")
-                                AppToastBus.show(if (ok) t("已存为模板，下次一点就用") else t("先填金额、选好分类再存模板"))
-                            },
-                            columns = if (env.widthDp >= 1000) 6 else 5,
-                            compact = false,
-                            onDirection = vm::setDirection,
-                            onPick = onPick,
-                            onExtra = vm::setExtra,
-                            onNote = vm::setNote,
-            onTagToggle = vm::toggleTag,
-            tagLibrary = tagLibrary,
-            onAddPhoto = vm::addPhoto,
-            onRemovePhoto = vm::removePhoto,
-                            onBackdate = vm::backdate,
-                            onOpenPicker = onOpenDatePicker,
-                            scrollable = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        TxnPickArea(
+                                vm = vm, form = form, scene = scene,
+                                categories = visibleCategories, templates = templates,
+                                projects = projects, showProjects = showProjectRow,
+                                accounts = accounts, allLedgers = allLedgers,
+                                ledgerName = ledger?.name ?: "",
+                                ledgerEmoji = ledger?.emoji ?: "📒",
+                                tagLibrary = tagLibrary, onPick = onPick,
+                                onOpenDatePicker = onOpenDatePicker,
+                                title = if (editTxnId == null) t("选择分类") else t("编辑这一笔"),
+                                subtitle = "${ledger?.emoji ?: "📒"} ${ledger?.name ?: ""} · ${scene.name}",
+                                columns = if (env.widthDp >= 1000) 6 else 5,
+                                compact = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
                     }
                 ) {
                     Column(
@@ -403,48 +390,25 @@ private fun TxnEditor(
                     else -> 360.dp
                 }
                 val pickColumns = if (env.widthDp >= 1000) 5 else 4
-                AppOverlay(env = env, onDismiss = onDismiss) {
+                AppOverlay(env = env, onDismiss = onDismiss, interceptDismiss = interceptDismiss) {
                     if (twoColumn) {
                         Row(Modifier.fillMaxSize()) {
-                            PickArea(
+                            TxnPickArea(
+                                vm = vm, form = form, scene = scene,
+                                categories = visibleCategories, templates = templates,
+                                projects = projects, showProjects = showProjectRow,
+                                accounts = accounts, allLedgers = allLedgers,
+                                ledgerName = ledger?.name ?: "",
+                                ledgerEmoji = ledger?.emoji ?: "📒",
+                                tagLibrary = tagLibrary, onPick = onPick,
+                                onOpenDatePicker = onOpenDatePicker,
                                 title = if (editTxnId == null) t("记一笔") else t("编辑这一笔"),
                                 subtitle = "${ledger?.emoji ?: "📒"} ${ledger?.name ?: ""} · ${scene.emoji}${scene.name}",
-                                form = form,
-                                scene = scene,
-                                categories = visibleCategories,
-                                templates = templates,
-                                projects = projects,
-                                onProject = vm::setProject,
-                                showProjects = showProjectRow,
-                                accounts = accounts,
-                                onAccount = vm::setAccount,
-                                onTransferAccount = vm::setTransferAccount,
-                                allLedgers = allLedgers,
-                                currentLedgerName = ledger?.name ?: "",
-                                currentLedgerEmoji = ledger?.emoji ?: "📒",
-                                showLedgerPicker = true, // v10.5：新建也可换账本，不限编辑
-                                onSetTargetLedger = vm::setTargetLedger,
-                                onApplyTemplate = vm::applyTemplate,
-                                onSaveTemplate = {
-                                    val ok = vm.saveTemplate("")
-                                    AppToastBus.show(if (ok) t("已存为模板，下次一点就用") else t("先填金额、选好分类再存模板"))
-                                },
                                 columns = pickColumns,
                                 // 矮屏（横屏展开：608dp 高）用紧凑芯片 + 省掉小标题，
                                 // 否则「账本/模板/方向/项目」四段吃掉整栏，分类一条都看不见
                                 compact = compact,
                                 dense = compact,
-                                onDirection = vm::setDirection,
-                                onPick = onPick,
-                                onExtra = vm::setExtra,
-                                onNote = vm::setNote,
-            onTagToggle = vm::toggleTag,
-            tagLibrary = tagLibrary,
-            onAddPhoto = vm::addPhoto,
-            onRemovePhoto = vm::removePhoto,
-                                onBackdate = vm::backdate,
-                                onOpenPicker = onOpenDatePicker,
-                                scrollable = true,
                                 modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -472,7 +436,7 @@ private fun TxnEditor(
                             templates = templates, projects = projects, accounts = accounts,
                             allLedgers = allLedgers, showProjectRow = showProjectRow,
                             columns = env.categoryColumns, compact = compact, fullH = fullH,
-                            save = save, onPick = onPick, onDismiss = onDismiss,
+                            save = save, onPick = onPick, onDismiss = guardedDismiss,
                             onOpenDatePicker = onOpenDatePicker, showGrabber = false,
                             // 窄屏：键盘压到 190dp + 省掉三个小标题，多出来的全给分类区
                             padMax = 190.dp, dense = true
@@ -483,18 +447,59 @@ private fun TxnEditor(
 
             // ============ 外屏 / 直板机：底部抽屉 ============
             else -> {
-                AppOverlay(env = env, onDismiss = onDismiss) {
+                AppOverlay(env = env, onDismiss = onDismiss, interceptDismiss = interceptDismiss) {
                     TxnStackedBody(
                         vm = vm, form = form, scene = scene, ledger = ledger,
                         editTxnId = editTxnId, categories = visibleCategories,
                         templates = templates, projects = projects, accounts = accounts,
                         allLedgers = allLedgers, showProjectRow = showProjectRow,
                         columns = env.categoryColumns, compact = compact, fullH = fullH,
-                        save = save, onPick = onPick, onDismiss = onDismiss,
+                        save = save, onPick = onPick, onDismiss = guardedDismiss,
                         onOpenDatePicker = onOpenDatePicker, showGrabber = true
                     )
                 }
             }
+        }
+
+        // 退出守卫的确认框：盖在记账弹层之上（放在 BoxWithConstraints 内容末尾）
+        if (confirmDiscard) {
+            GlassDialog(
+                onDismissRequest = { confirmDiscard = false },
+                title = { Text(t("放弃这笔记录？")) },
+                text = { Text(t("还没保存的金额、备注会丢掉。")) },
+                confirmButton = {
+                    Text(
+                        t("放弃"),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickableScale(pressedScale = 0.92f) {
+                                confirmDiscard = false
+                                // 优先走挂起的退场动作（带浮层收场动画）；
+                                // 「取消」按钮路径没有挂起动作，直接关
+                                val pending = pendingDismiss
+                                pendingDismiss = null
+                                if (pending != null) pending() else onDismiss()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                },
+                dismissButton = {
+                    Text(
+                        t("继续编辑"),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickableScale(pressedScale = 0.92f) {
+                                confirmDiscard = false
+                                pendingDismiss = null
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            )
         }
     }
 }
@@ -572,43 +577,16 @@ private fun TxnStackedBody(
         }
         // 先把扣除键盘后剩下的空间全给分类区（保证 PICK_AREA_MIN），
         // 键盘再吃掉剩下的那部分 —— "分类优先"就是这一段在保证
-        PickArea(
-            title = null,
-            subtitle = null,
-            form = form,
-            scene = scene,
-            categories = categories,
-            templates = templates,
-            projects = projects,
-            onProject = vm::setProject,
-            showProjects = showProjectRow,
-            accounts = accounts,
-            onAccount = vm::setAccount,
-            onTransferAccount = vm::setTransferAccount,
-            allLedgers = allLedgers,
-            currentLedgerName = ledger?.name ?: "",
-            currentLedgerEmoji = ledger?.emoji ?: "📒",
-            showLedgerPicker = true, // v10.5：新建也可换账本，不限编辑
-            onSetTargetLedger = vm::setTargetLedger,
-            onApplyTemplate = vm::applyTemplate,
-            onSaveTemplate = {
-                val ok = vm.saveTemplate("")
-                AppToastBus.show(if (ok) t("已存为模板，下次一点就用") else t("先填金额、选好分类再存模板"))
-            },
-            columns = columns,
-            compact = compact,
-            dense = dense,
-            onDirection = vm::setDirection,
-            onPick = onPick,
-            onExtra = vm::setExtra,
-            onNote = vm::setNote,
-            onTagToggle = vm::toggleTag,
-            tagLibrary = tagLibrary,
-            onAddPhoto = vm::addPhoto,
-            onRemovePhoto = vm::removePhoto,
-            onBackdate = vm::backdate,
-            onOpenPicker = onOpenDatePicker,
-            scrollable = true,
+        TxnPickArea(
+            vm = vm, form = form, scene = scene,
+            categories = categories, templates = templates,
+            projects = projects, showProjects = showProjectRow,
+            accounts = accounts, allLedgers = allLedgers,
+            ledgerName = ledger?.name ?: "",
+            ledgerEmoji = ledger?.emoji ?: "📒",
+            tagLibrary = tagLibrary, onPick = onPick,
+            onOpenDatePicker = onOpenDatePicker,
+            columns = columns, compact = compact, dense = dense,
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = PICK_AREA_MIN)
@@ -628,6 +606,76 @@ private fun TxnStackedBody(
 // ============================================================
 //  分类 + 场景字段 + 备注
 // ============================================================
+
+/**
+ * v16.13.1 清扫：PickArea 有 ~30 个参数，其中 20 来个是 vm 的回调，
+ * 三个布局分支（笔记本 / 浮窗分栏 / 上下叠）原样抄了三份 —— 加一个字段要改三处，
+ * 漏一处就是"某姿态下功能悄悄消失"。这里把 vm 绑定收口到一处，
+ * 调用点只留真正不同的东西（标题、列数、紧凑度、摆放）。
+ */
+@Composable
+private fun TxnPickArea(
+    vm: AddTxnViewModel,
+    form: TxnFormState,
+    scene: ScenePreset,
+    categories: List<CategoryEntity>,
+    templates: List<TxnTemplate>,
+    projects: List<ProjectEntity>,
+    showProjects: Boolean,
+    accounts: List<AccountEntity>,
+    allLedgers: List<LedgerEntity>,
+    ledgerName: String,
+    ledgerEmoji: String,
+    tagLibrary: List<String>,
+    onPick: (CategoryEntity) -> Unit,
+    onOpenDatePicker: () -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
+    columns: Int,
+    compact: Boolean,
+    dense: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    PickArea(
+        title = title,
+        subtitle = subtitle,
+        form = form,
+        scene = scene,
+        categories = categories,
+        templates = templates,
+        projects = projects,
+        onProject = vm::setProject,
+        showProjects = showProjects,
+        accounts = accounts,
+        onAccount = vm::setAccount,
+        onTransferAccount = vm::setTransferAccount,
+        allLedgers = allLedgers,
+        currentLedgerName = ledgerName,
+        currentLedgerEmoji = ledgerEmoji,
+        showLedgerPicker = true, // v10.5：新建也可换账本，不限编辑
+        onSetTargetLedger = vm::setTargetLedger,
+        onApplyTemplate = vm::applyTemplate,
+        onSaveTemplate = {
+            val ok = vm.saveTemplate("")
+            AppToastBus.show(if (ok) t("已存为模板，下次一点就用") else t("先填金额、选好分类再存模板"))
+        },
+        columns = columns,
+        compact = compact,
+        dense = dense,
+        onDirection = vm::setDirection,
+        onPick = onPick,
+        onExtra = vm::setExtra,
+        onNote = vm::setNote,
+        onTagToggle = vm::toggleTag,
+        tagLibrary = tagLibrary,
+        onAddPhoto = vm::addPhoto,
+        onRemovePhoto = vm::removePhoto,
+        onBackdate = vm::backdate,
+        onOpenDatePicker = onOpenDatePicker,
+        scrollable = true,
+        modifier = modifier
+    )
+}
 
 @Composable
 private fun PickArea(
@@ -675,7 +723,7 @@ private fun PickArea(
     onAddPhoto: (String) -> Unit = {},
     onRemovePhoto: (Int) -> Unit = {},
     onBackdate: (Int) -> Unit,
-    onOpenPicker: () -> Unit,
+    onOpenDatePicker: () -> Unit,
     scrollable: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1234,7 +1282,7 @@ private fun PickArea(
                     strength = 0.6f,
                     elevation = 2.dp
                 )
-                .clickableScale(pressedScale = 0.97f) { onOpenPicker() }
+                .clickableScale(pressedScale = 0.97f) { onOpenDatePicker() }
         ) {
             Row(
                 Modifier.padding(horizontal = Space.md, vertical = 11.dp),

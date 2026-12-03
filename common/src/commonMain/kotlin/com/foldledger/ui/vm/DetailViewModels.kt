@@ -914,7 +914,9 @@ class StatsViewModel(
         if (next <= currentMonthStart) anchor.value = next
     }
 
-    fun setDirection(d: Int) { directionFlow.value = d }
+    fun setDirection(d: Int) {
+        directionFlow.value = d
+    }
 
     companion object {
         private fun nowRange() =
@@ -1249,6 +1251,7 @@ class AddTxnViewModel(
      * 自动记账里记的「自动记账」分类没意义，用户换到报销账本后要选真实分类。
      */
     fun setTargetLedger(id: Long) {
+        userEdited = true
         if (id == form.targetLedgerId) return
         // v16.5：换账本必须把「属于原账本的东西」摘干净，否则会串到新账本里：
         //  · projectId —— 项目是账本内的差旅/客户，搬到日常账本没有意义；
@@ -1283,7 +1286,12 @@ class AddTxnViewModel(
                     appliedLastCategory = true
                     val lastId = repo.lastCategoryId(ledgerId, form.direction)
                     val auto = list.firstOrNull { it.id == lastId && it.direction == form.direction }
-                    if (auto != null) pickCategory(auto)
+                    // 直改 form 而不是 pickCategory —— 这是自动带出，不算"用户动过"（v16.13.1 退出守卫）
+                    if (auto != null) {
+                        form = form.copy(
+                            categoryId = auto.id, categoryName = auto.name, categoryEmoji = auto.emoji
+                        )
+                    }
                 }
                 // v16.13：账户同理 —— 日常记账九成走同一张卡，
                 // 每次都重新选账户是纯粹的多点一次。只带一次，用户改了就不覆盖。
@@ -1302,12 +1310,24 @@ class AddTxnViewModel(
     /** v16.13：上次账户同理 */
     private var appliedLastAccount = false
 
+    /**
+     * v16.13.1：用户是否**亲手**动过这张表单。
+     *
+     * 退出守卫用它判断"要不要拦"。不能用「表单 != 打开时快照」——
+     * reset 之后「带出上次分类/账户/递增读数」都是**异步**填充的，
+     * 快照捕获在填充前，一填就误判成"用户改过"（真机实测：什么都没输
+     * 也弹放弃确认）。所有**用户入口**的 setter 置位；自动带出、
+     * loadForEdit、reset 一律不置位。
+     */
+    var userEdited by mutableStateOf(false)
+
     // ---- 常用模板（v2.1）----
     val templates: StateFlow<List<TxnTemplate>> =
         ServiceLocator.preferences.templates.stateIn(viewModelScope, STOP_EAGER, emptyList())
 
     /** 点模板：把金额/分类/备注填进表单。分类按名字匹配当前账本，匹配不到就只填名称图标 */
     fun applyTemplate(t: TxnTemplate) {
+        userEdited = true
         val matched = _categories.value.firstOrNull {
             it.direction == t.direction && it.name == t.categoryName
         }
@@ -1356,30 +1376,37 @@ class AddTxnViewModel(
     }
 
     fun inputKey(key: String) {
+        userEdited = true
         // v16.11：键盘支持 12.5+3.8 直接算 —— 表达式本身就是输入框里的文字，
         // 求值在 TxnForm.amountCents 里做（纯函数 AmountExpr，可单测）
         form = form.copy(amountText = AmountExpr.applyKey(form.amountText, key))
     }
 
     fun setDirection(d: Int) {
+        userEdited = true
         if (d == form.direction) return
         form = form.copy(direction = d, categoryId = null, categoryName = "", categoryEmoji = "📦")
     }
 
     fun pickCategory(c: CategoryEntity) {
+        userEdited = true
         form = form.copy(categoryId = c.id, categoryName = c.name, categoryEmoji = c.emoji)
     }
 
     fun setExtra(key: String, value: String) {
+        userEdited = true
         form = form.copy(extra = form.extra.toMutableMap().apply { put(key, value) })
     }
 
-    fun setNote(v: String) { form = form.copy(note = v) }
+    fun setNote(v: String) {
+        userEdited = true
+        form = form.copy(note = v) }
 
     // ---- v16.11 标签 ----
 
     /** 点一下标签：有就取消，没有就加上（上限 5 个） */
     fun toggleTag(tag: String) {
+        userEdited = true
         val cur = form.tags
         form = form.copy(
             tags = if (cur.any { it.equals(tag, ignoreCase = true) }) {
@@ -1392,6 +1419,7 @@ class AddTxnViewModel(
 
     /** 输入框里打了「出差,可报销」→ 拆成多个标签 */
     fun addTags(input: String) {
+        userEdited = true
         val add = Tags.parseInput(input)
         if (add.isEmpty()) return
         form = form.copy(tags = Tags.normalize(form.tags + add))
@@ -1399,12 +1427,14 @@ class AddTxnViewModel(
 
     /** v16.11：加一张收据缩略图（最多 [Receipts.MAX_PHOTOS] 张，超了直接忽略） */
     fun addPhoto(base64: String) {
+        userEdited = true
         if (base64.isBlank()) return
         if (form.photos.size >= Receipts.MAX_PHOTOS) return
         form = form.copy(photos = form.photos + base64)
     }
 
     fun removePhoto(index: Int) {
+        userEdited = true
         if (index !in form.photos.indices) return
         form = form.copy(photos = form.photos.filterIndexed { i, _ -> i != index })
     }
@@ -1417,12 +1447,15 @@ class AddTxnViewModel(
 
     /** v5.1：选择归入的项目（0 = 不归入任何项目） */
     fun setProject(id: Long) {
+        userEdited = true
         form = form.copy(projectId = id)
         ProjectContext.set(ledgerId, id)
     }
 
     /** v6.1：选择这笔钱走的账户（0 = 未指定） */
-    fun setAccount(id: Long) { form = form.copy(accountId = id) }
+    fun setAccount(id: Long) {
+        userEdited = true
+        form = form.copy(accountId = id) }
 
     /**
      * v16.9：转账的转入账户。
@@ -1430,17 +1463,22 @@ class AddTxnViewModel(
      * 与转出账户撞车时直接忽略 —— 让用户先改另一边，而不是悄悄存一笔 A → A 的空转账。
      */
     fun setTransferAccount(id: Long) {
+        userEdited = true
         if (id != 0L && id == form.accountId) return
         form = form.copy(transferAccountId = id)
     }
 
-    fun setOccurredAt(ts: Long) { form = form.copy(occurredAt = ts) }
+    fun setOccurredAt(ts: Long) {
+        userEdited = true
+        form = form.copy(occurredAt = ts) }
 
     fun backdate(days: Int) {
+        userEdited = true
         form = form.copy(occurredAt = System.currentTimeMillis() - days * 86_400_000L)
     }
 
     fun loadForEdit(txnId: Long) {
+        userEdited = false
         viewModelScope.launch {
             val t = repo.getTransaction(txnId) ?: return@launch
             form = TxnFormState(
@@ -1471,6 +1509,7 @@ class AddTxnViewModel(
      *   把这些再选一遍是重复劳动。项目仍然从 [ProjectContext] 取最新值。
      */
     fun reset(keepContext: Boolean = false) {
+        userEdited = false
         val prev = form
         // v16.5：连续记账要保留**用户选的目标账本** —— 否则在报销账本里点开、
         // 切成日常账本记完一笔，下一笔又默默记回报销账本。

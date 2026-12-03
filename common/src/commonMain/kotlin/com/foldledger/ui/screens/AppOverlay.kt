@@ -102,6 +102,13 @@ private fun overlayPlacement(env: FoldEnv): OverlayPlacement = when {
 fun AppOverlay(
     env: FoldEnv,
     onDismiss: () -> Unit,
+    /**
+     * v16.13.1：关闭拦截。返回键 / 点遮罩等 requestDismiss 先进这里，
+     * 拿到的 [proceed] 才是「退场动画 + onDismiss」的真动作。
+     * 记一记用它做「有未保存内容先确认」—— 不拦的话浮层先退场，
+     * 确认框只能对着空背景弹（真机实测）。
+     */
+    interceptDismiss: ((proceed: () -> Unit) -> Unit)? = null,
     leadingContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
@@ -113,12 +120,17 @@ fun AppOverlay(
 
     val requestDismiss: () -> Unit = {
         if (!closing) {
-            closing = true
-            scope.launch {
-                visible = false
-                delay(OVERLAY_EXIT_MS)
-                onDismiss()
+            val proceed: () -> Unit = {
+                if (!closing) {
+                    closing = true
+                    scope.launch {
+                        visible = false
+                        delay(OVERLAY_EXIT_MS)
+                        onDismiss()
+                    }
+                }
             }
+            if (interceptDismiss != null) interceptDismiss(proceed) else proceed()
         }
     }
 

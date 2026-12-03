@@ -832,5 +832,9 @@ object EnStrings {
         "1号 · 自然月" to "1st · calendar month",
         "比如选 25 号：12/25~1/24 的流水都算「1 月」" to "E.g. pick the 25th: 12/25~1/24 counts as \"January\"",
         "这个账户还没有流水" to "No transactions on this account yet",
+        "放弃这笔记录？" to "Discard this entry?",
+        "还没保存的金额、备注会丢掉。" to "Unsaved amount and notes will be lost.",
+        "放弃" to "Discard",
+        "继续编辑" to "Keep editing",
     )
 }
