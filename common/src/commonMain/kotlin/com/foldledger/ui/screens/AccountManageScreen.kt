@@ -49,10 +49,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.foldledger.data.db.AccountEntity
 import com.foldledger.data.db.AccountType
+import com.foldledger.data.db.Direction
 import com.foldledger.ui.adaptive.AdaptiveScaffold
 import com.foldledger.ui.adaptive.FoldEnv
 import com.foldledger.ui.anim.clickableScale
 import com.foldledger.ui.components.SectionCard
+import com.foldledger.ui.components.ThinProgress
 import com.foldledger.ui.theme.SurfaceCard
 import com.foldledger.ui.theme.glassChip
 import com.foldledger.ui.theme.glassSelectChip
@@ -62,6 +64,7 @@ import com.foldledger.ui.theme.Radius
 import com.foldledger.ui.theme.Space
 import com.foldledger.ui.vm.AccountViewModel
 import com.foldledger.util.CreditCycle
+import com.foldledger.util.DateExt
 import com.foldledger.util.Money
 import com.foldledger.ui.l10n.t
 
@@ -89,6 +92,9 @@ fun AccountManageScreen(
     val netWorth by vm.netWorth.collectAsStateWithLifecycle()
     // v16.11：信用卡本期账单 / 还款倒计时
     val creditInfo by vm.creditInfo.collectAsStateWithLifecycle()
+    val allTxns by vm.transactions.collectAsStateWithLifecycle()
+    /** v16.13：点「流水」看这个账户的钱怎么动的 */
+    var flowsFor by remember { mutableStateOf<AccountEntity?>(null) }
 
     /** null = 关闭；id=0 表示新建 */
     var editing by remember { mutableStateOf<AccountEntity?>(null) }
@@ -103,6 +109,10 @@ fun AccountManageScreen(
         onBack = onBack
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
+            // 分组在组合期算好再交给 LazyColumn —— remember 不能写在 LazyListScope 里
+            val accountGroups = remember(accounts) {
+                accounts.groupBy { it.type }.toSortedMap().toList()
+            }
             LazyColumn(
                 contentPadding = PaddingValues(
                     start = side, end = side, top = Space.sm, bottom = Space.huge
@@ -135,14 +145,26 @@ fun AccountManageScreen(
                     }
                 }
 
-                items(accounts, key = { it.id }) { acc ->
-                    AccountRow(
-                        account = acc,
-                        balanceCents = balances[acc.id] ?: acc.initialBalanceCents,
-                        credit = creditInfo[acc.id],
-                        onClick = { editing = acc },
-                        onDelete = { deleting = acc }
-                    )
+                // v16.13：按类型分组 —— 五张卡混在一起时找不到"我有几张信用卡"
+                accountGroups.forEach { (type, list) ->
+                    item(key = "type-$type") {
+                        Text(
+                            AccountType.label(type),
+                            style = com.foldledger.ui.theme.OverlineLabel,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 2.dp)
+                        )
+                    }
+                    items(list, key = { it.id }) { acc ->
+                        AccountRow(
+                            account = acc,
+                            balanceCents = balances[acc.id] ?: acc.initialBalanceCents,
+                            credit = creditInfo[acc.id],
+                            onClick = { editing = acc },
+                            onDelete = { deleting = acc },
+                            onFlows = { flowsFor = acc }
+                        )
+                    }
                 }
             }
 
@@ -199,6 +221,83 @@ fun AccountManageScreen(
                     )
                 }
                 editing = null
+            }
+        )
+    }
+
+    // v16.13：账户流水面板 —— "这个账户的钱怎么动的"，只读不改
+    // ⚠️ remember 必须在组合作用域里：`flowsFor?.let {}` 是普通 lambda，写在它里面会编译报错
+    val flowsAcc = flowsFor
+    if (flowsAcc != null) {
+        val dc = LocalDirectionColors.current
+        val flows = remember(flowsAcc.id, allTxns) {
+            allTxns.filter { it.accountId == flowsAcc.id && it.deletedAt == 0L }
+                .sortedByDescending { it.occurredAt }
+                .take(30)
+        }
+        val acc = flowsAcc
+        GlassDialog(
+            scrollable = true,
+            onDismissRequest = { flowsFor = null },
+            title = { Text("${acc.emoji} ${acc.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "最近 ${flows.size} 笔 · 余额 ${Money.format(balances[acc.id] ?: acc.initialBalanceCents)}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (flows.isEmpty()) {
+                        Text(
+                            t("这个账户还没有流水"),
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    flows.forEach { t0 ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    t0.categoryName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    DateExt.shortDay(t0.occurredAt) +
+                                        if (t0.note.isNotBlank()) " · ${t0.note}" else "",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                (if (t0.direction == Direction.INCOME) "+" else "-") +
+                                    Money.format(t0.amountCents),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (t0.direction == Direction.INCOME) dc.income else dc.expense
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Text(
+                    t("关闭"),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickableScale(pressedScale = 0.92f) { flowsFor = null }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
         )
     }
@@ -277,7 +376,9 @@ private fun AccountRow(
     /** v16.11：信用卡的本期账单 / 还款倒计时；null = 不显示 */
     credit: CreditCycle.Info? = null,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    /** v16.13：查看这个账户的流水 */
+    onFlows: () -> Unit = {}
 ) {
     val dc = LocalDirectionColors.current
     SurfaceCard(
@@ -352,6 +453,15 @@ private fun AccountRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )
                 }
+                // v16.13：额度进度条 —— 填了额度就该看得见"用了几成"
+                if (credit?.limitUsed != null) {
+                    Spacer(Modifier.height(4.dp))
+                    ThinProgress(
+                        fraction = credit.limitUsed.coerceIn(0f, 1f),
+                        color = if (credit.limitUsed >= 0.9f) dc.expense
+                        else MaterialTheme.colorScheme.primary
+                    )
+                }
                 // v16.11：信用卡一行说清「本期刷了多少、还有几天要还」。
                 // 3 天内用琥珀、今天到期用支出红 —— 颜色是最后一道提醒，不做弹窗。
                 if (credit != null) {
@@ -393,6 +503,17 @@ private fun AccountRow(
                     else dc.expense
                 )
                 Spacer(Modifier.height(4.dp))
+                // v16.13：点卡片只能改信息，看不到钱怎么动的 —— 补一个流水入口
+                Text(
+                    t("流水"),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickableScale(pressedScale = 0.9f) { onFlows() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
                 Text(
                     t("删除"),
                     fontSize = 11.sp,

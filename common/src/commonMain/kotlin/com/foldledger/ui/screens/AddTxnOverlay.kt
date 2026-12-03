@@ -695,9 +695,12 @@ private fun PickArea(
             drawContent()
             drawRect(
                 brush = Brush.verticalGradient(
+                    // v16.13：淡出从 84% 提前到 72%，并且结尾完全盖住 ——
+                    // 直板机（500dp）实测分类第二行的文字被"半截"切掉，看起来像坏了；
+                    // 提前后是完整淡出，字不会只露一半
                     colorStops = arrayOf(
-                        0.84f to Color.Transparent,
-                        1f to fadeColor.copy(alpha = 0.96f)
+                        0.72f to Color.Transparent,
+                        1f to fadeColor
                     )
                 )
             )

@@ -1230,6 +1230,10 @@ class AddTxnViewModel(
     val accounts: StateFlow<List<AccountEntity>> =
         repo.accounts(ledgerId).stateIn(viewModelScope, STOP_EAGER, emptyList())
 
+    /** v16.13：全部流水（账户详情面板按 accountId 过滤出"这个账户的钱怎么动的"） */
+    val transactions: StateFlow<List<TransactionEntity>> =
+        repo.transactions(ledgerId).stateIn(viewModelScope, STOP_EAGER, emptyList())
+
     private val _categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
     val categories: StateFlow<List<CategoryEntity>> = _categories.asStateFlow()
 
@@ -1281,12 +1285,22 @@ class AddTxnViewModel(
                     val auto = list.firstOrNull { it.id == lastId && it.direction == form.direction }
                     if (auto != null) pickCategory(auto)
                 }
+                // v16.13：账户同理 —— 日常记账九成走同一张卡，
+                // 每次都重新选账户是纯粹的多点一次。只带一次，用户改了就不覆盖。
+                if (!appliedLastAccount && form.accountId == 0L) {
+                    appliedLastAccount = true
+                    val accId = repo.lastAccountId(ledgerId)
+                    if (accId != null && accId > 0) form = form.copy(accountId = accId)
+                }
             }
         }
     }
 
     /** 上次分类只自动带出一次，避免覆盖用户的选择 */
     private var appliedLastCategory = false
+
+    /** v16.13：上次账户同理 */
+    private var appliedLastAccount = false
 
     // ---- 常用模板（v2.1）----
     val templates: StateFlow<List<TxnTemplate>> =
@@ -1847,6 +1861,10 @@ class AccountViewModel(
 
     val accounts: StateFlow<List<AccountEntity>> =
         repo.accounts(ledgerId).stateIn(viewModelScope, STOP_EAGER, emptyList())
+
+    /** v16.13：全部流水（账户流水面板按 accountId 过滤） */
+    val transactions: StateFlow<List<TransactionEntity>> =
+        repo.transactions(ledgerId).stateIn(viewModelScope, STOP_EAGER, emptyList())
 
     /**
      * 账户 id → 当前余额（分）。

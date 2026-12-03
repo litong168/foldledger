@@ -614,6 +614,10 @@ class LedgerRepository(
     suspend fun lastCategoryId(ledgerId: Long, direction: Int): Long? =
         txnDao.lastCategoryId(ledgerId, direction)
 
+    /** v16.13：最近使用的账户 */
+    suspend fun lastAccountId(ledgerId: Long): Long? =
+        txnDao.lastAccountId(ledgerId)
+
     // ---------------- 周期性记账（v5.7）----------------
 
     /** 该账本全部周期项（启用的排前面） */

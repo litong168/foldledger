@@ -415,6 +415,14 @@ interface TransactionDao {
     )
     suspend fun lastCategoryId(ledgerId: Long, direction: Int): Long?
 
+    /** v16.13：最近一次记账用的账户（记一笔自动带出，省一次点击） */
+    @Query(
+        "SELECT accountId FROM transactions WHERE ledgerId = :ledgerId " +
+            "AND deletedAt = 0 AND accountId > 0 " +
+            "ORDER BY occurredAt DESC, id DESC LIMIT 1"
+    )
+    suspend fun lastAccountId(ledgerId: Long): Long?
+
     /** v5.1：把一笔流水归入/移出项目（0 = 未归类） */
     @Query("UPDATE transactions SET projectId = :projectId, updatedAt = :at, updatedByDeviceId = :deviceId WHERE id = :id")
     suspend fun setProject(id: Long, projectId: Long, at: Long, deviceId: Long)

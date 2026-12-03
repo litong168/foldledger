@@ -831,5 +831,6 @@ object EnStrings {
         "统计、预算、消费日历都按这个口径切月" to "Stats, budgets and the calendar all cut months this way",
         "1号 · 自然月" to "1st · calendar month",
         "比如选 25 号：12/25~1/24 的流水都算「1 月」" to "E.g. pick the 25th: 12/25~1/24 counts as \"January\"",
+        "这个账户还没有流水" to "No transactions on this account yet",
     )
 }
