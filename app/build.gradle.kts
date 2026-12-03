@@ -39,8 +39,8 @@ android {
         applicationId = "com.foldledger"
         minSdk = 26
         targetSdk = 35
-        versionCode = 243
-        versionName = "16.10.0"
+        versionCode = 244
+        versionName = "16.11.0"
 
         vectorDrawables { useSupportLibrary = true }
     }

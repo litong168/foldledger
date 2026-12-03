@@ -70,6 +70,8 @@ import com.foldledger.ui.vm.AnnualSummary
 import com.foldledger.ui.vm.BudgetHealth
 import com.foldledger.ui.vm.CheckupLine
 import com.foldledger.ui.vm.StatsViewModel
+import com.foldledger.util.DateExt
+import com.foldledger.util.LedgerRhythm
 import com.foldledger.util.Money
 import com.foldledger.ui.theme.cardSurface
 import com.foldledger.ui.theme.wellSurface
@@ -105,6 +107,8 @@ fun StatsScreen(
     val monthIncome by vm.monthIncome.collectAsStateWithLifecycle()
     val trend by vm.monthlyTrend.collectAsStateWithLifecycle()
     val count by vm.monthTxnCount.collectAsStateWithLifecycle()
+    // v16.11 记账节奏（连续天数 / 本月天数 / 最近一次）
+    val rhythm by vm.rhythm.collectAsStateWithLifecycle()
     val expenseCategories by vm.expenseCategoryTotals.collectAsStateWithLifecycle()
     // v6.0 预算健康度
     val budgetHealth by vm.budgetHealth.collectAsStateWithLifecycle()
@@ -181,6 +185,8 @@ fun StatsScreen(
                             .padding(start = 20.dp)
                     ) {
                         MonthSummaryCard(monthExpense, monthIncome, monthLabel)
+                        Spacer(Modifier.height(12.dp))
+                        RhythmCard(rhythm)
                         Spacer(Modifier.height(12.dp))
                         InsightEntryCard(onOpenInsight)
                         Spacer(Modifier.height(12.dp))
@@ -270,6 +276,7 @@ fun StatsScreen(
                             canGoNext = vm.canGoNext.collectAsStateWithLifecycle().value
                         ) }
                 item { MonthSummaryCard(monthExpense, monthIncome, monthLabel) }
+                item { RhythmCard(rhythm) }
                 item { InsightEntryCard(onOpenInsight) }
                 item {
                     InsightsCard(
@@ -346,6 +353,81 @@ private fun InsightEntryCard(onOpenInsight: () -> Unit) {
  * 结余为正用"收入色"，为负用"支出色"（跟随用户的收支配色习惯），
  * 数值变化时用 [valuePulse] 跳一下 —— 切换月份时眼睛会被自然带过去。
  */
+/**
+ * 记账节奏（v16.11）。
+ *
+ * 三个数说清「记账这件小事你坚持得怎么样」：连续多少天、本月记了几天、上一次是哪天。
+ * 刻意不做积分、徽章、排行榜 —— 那是把习惯变成任务，而滴水要的是「打开就能记完」。
+ *
+ * 连续天数为 0 时不显示「0 天」这种打击人的数字，改说一句「今天还没记」。
+ */
+@Composable
+private fun RhythmCard(rhythm: LedgerRhythm.Rhythm) {
+    val hasAny = rhythm.lastAt != null
+    SurfaceCard(
+        shape = RoundedCornerShape(Radius.card),
+        color = cardSurface(),
+        elevation = 4.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(Space.lg)) {
+            Text(
+                t("记账节奏"),
+                style = com.foldledger.ui.theme.OverlineLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (rhythm.streak > 0) {
+                    Text(
+                        "${rhythm.streak}",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        t("天连续"),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
+                } else {
+                    Text(
+                        if (hasAny) t("连续断了") else t("还没开始"),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (hasAny) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "本月 ${rhythm.daysThisMonth} 天有记账",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "上次：${rhythm.lastAt?.let { DateExt.dayRelation(it) } ?: ""}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (hasAny && rhythm.streak == 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    t("今天记一笔，连续就接上了"),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun MonthSummaryCard(expense: Long, income: Long, monthLabel: String) {
     val dc = LocalDirectionColors.current

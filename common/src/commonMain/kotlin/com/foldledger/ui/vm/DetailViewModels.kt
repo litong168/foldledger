@@ -12,6 +12,7 @@ import com.foldledger.core.DripCore
 import com.foldledger.data.ScenePresets
 import com.foldledger.data.TxnTemplate
 import com.foldledger.data.db.AccountEntity
+import com.foldledger.data.db.AccountType
 import com.foldledger.data.db.CategoryEntity
 import com.foldledger.data.db.CategoryTotal
 import com.foldledger.data.db.DayTotal
@@ -27,12 +28,16 @@ import com.foldledger.data.db.RecurringEntity
 import com.foldledger.data.db.TransactionEntity
 import com.foldledger.data.repo.LedgerRepository
 import com.foldledger.data.repo.missingRows
+import com.foldledger.util.AmountExpr
+import com.foldledger.util.CreditCycle
 import com.foldledger.util.DateExt
 import com.foldledger.util.IconRef
+import com.foldledger.util.LedgerRhythm
 import com.foldledger.platform.deleteIconFile
 import com.foldledger.util.Money
 import com.foldledger.util.ReimburseAging
 import com.foldledger.util.SsBookMapper
+import com.foldledger.util.Tags
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -741,6 +746,21 @@ class StatsViewModel(
         }.stateIn(viewModelScope, STOP_EAGER, 0)
 
     /**
+     * v16.11 记账节奏：连续天数 / 本月记账天数 / 最近一次。
+     *
+     * 放在统计页而不是明细页首屏 —— 明细页的作用是"看流水"，
+     * 这几项是习惯指标（v12.2.0 已经把「记账节奏」卡从明细页撤掉一次了）。
+     */
+    val rhythm: StateFlow<LedgerRhythm.Rhythm> =
+        repo.transactions(ledgerId)
+            .map { list ->
+                LedgerRhythm.compute(
+                    occurredAt = list.filter { it.deletedAt == 0L }.map { it.occurredAt },
+                    now = System.currentTimeMillis()
+                )
+            }.stateIn(viewModelScope, STOP_EAGER, LedgerRhythm.Rhythm())
+
+    /**
      * v16.3：月度汇总只订阅一次，[monthlyTrend] 与 [annual] 共用。
      * 原来两处各调一次 `repo.monthlyTotals(ledgerId)`，同一条全表 GROUP BY 注册两个 observer。
      */
@@ -1132,7 +1152,11 @@ data class TxnFormState(
      * 一直是 0 的话打开弹层看不到自己在哪个账本记账（用户报的第 4 条）。
      * 0 只作为"未初始化"的兜底，保存时仍按 `targetLedgerId ?: 当前账本` 取。
      */
-    val targetLedgerId: Long = 0L
+    val targetLedgerId: Long = 0L,
+    /** v16.11：标签（最多 [Tags.MAX_PER_TXN] 个） */
+    val tags: List<String> = emptyList(),
+    /** v16.11：收据照片的相对路径（最多 3 张） */
+    val photos: List<String> = emptyList()
 ) {
     /**
      * 解析后的金额（分）。
@@ -1141,7 +1165,7 @@ data class TxnFormState(
      * （`parseToCents` 里 new + setScale + movePointRight），而每次按键的 recomposition
      * 会读它好几次；金额是这一屏最热的字段。
      */
-    val amountCents: Long? = Money.parseToCents(amountText)
+    val amountCents: Long? = AmountExpr.valueCents(amountText)
 
     /** 转账不需要分类，但必须两边账户齐全且不相同 */
     val isTransfer: Boolean get() = direction == Direction.TRANSFER
@@ -1314,23 +1338,9 @@ class AddTxnViewModel(
     }
 
     fun inputKey(key: String) {
-        val cur = form.amountText
-        val next = when (key) {
-            "del" -> if (cur.isEmpty()) "" else cur.dropLast(1)
-            "clear" -> ""
-            "." -> when {
-                cur.isEmpty() -> "0."
-                cur.contains('.') -> cur
-                else -> "$cur."
-            }
-            else -> when {
-                cur == "0" -> key
-                cur.contains('.') && cur.substringAfter('.').length >= 2 -> cur
-                !cur.contains('.') && cur.count { it.isDigit() } >= 9 -> cur
-                else -> cur + key
-            }
-        }
-        form = form.copy(amountText = next)
+        // v16.11：键盘支持 12.5+3.8 直接算 —— 表达式本身就是输入框里的文字，
+        // 求值在 TxnForm.amountCents 里做（纯函数 AmountExpr，可单测）
+        form = form.copy(amountText = AmountExpr.applyKey(form.amountText, key))
     }
 
     fun setDirection(d: Int) {
@@ -1347,6 +1357,33 @@ class AddTxnViewModel(
     }
 
     fun setNote(v: String) { form = form.copy(note = v) }
+
+    // ---- v16.11 标签 ----
+
+    /** 点一下标签：有就取消，没有就加上（上限 5 个） */
+    fun toggleTag(tag: String) {
+        val cur = form.tags
+        form = form.copy(
+            tags = if (cur.any { it.equals(tag, ignoreCase = true) }) {
+                cur.filterNot { it.equals(tag, ignoreCase = true) }
+            } else {
+                Tags.normalize(cur + tag)
+            }
+        )
+    }
+
+    /** 输入框里打了「出差,可报销」→ 拆成多个标签 */
+    fun addTags(input: String) {
+        val add = Tags.parseInput(input)
+        if (add.isEmpty()) return
+        form = form.copy(tags = Tags.normalize(form.tags + add))
+    }
+
+    /** 已有标签库（按使用频次），给弹层上的快捷芯片用 */
+    val tagLibrary: StateFlow<List<String>> =
+        repo.transactions(ledgerId)
+            .map { list -> Tags.collect(list.map { it.tagsJson }).map { it.first } }
+            .stateIn(viewModelScope, STOP_EAGER, emptyList())
 
     /** v5.1：选择归入的项目（0 = 不归入任何项目） */
     fun setProject(id: Long) {
@@ -1389,7 +1426,9 @@ class AddTxnViewModel(
                 projectId = t.projectId,
                 accountId = t.accountId,
                 transferAccountId = t.transferAccountId, // v16.9 编辑转账时带出转入账户
-                targetLedgerId = t.ledgerId // v10.4：编辑时带出原账本，用户可换
+                targetLedgerId = t.ledgerId, // v10.4：编辑时带出原账本，用户可换
+                tags = Tags.decode(t.tagsJson), // v16.11
+                photos = Tags.decode(t.photosJson)
             )
         }
     }
@@ -1505,7 +1544,9 @@ class AddTxnViewModel(
                             projectId = if (newLedgerId != old.ledgerId) 0L else f.projectId,
                             accountId = if (newLedgerId != old.ledgerId) 0L else f.accountId,
                             // 换了账本，账户都属于原账本 → 转入方也一起清掉
-                            transferAccountId = if (newLedgerId != old.ledgerId || !f.isTransfer) 0L else f.transferAccountId
+                            transferAccountId = if (newLedgerId != old.ledgerId || !f.isTransfer) 0L else f.transferAccountId,
+                            tagsJson = Tags.encode(f.tags),
+                            photosJson = Tags.encode(f.photos)
                         )
                     )
                 }
@@ -1525,11 +1566,56 @@ class AddTxnViewModel(
                     // 换过账本：项目和账户都是原账本的，不带过去（与编辑分支同一口径）
                     projectId = if (ledgerChanged) 0L else f.projectId,
                     accountId = if (ledgerChanged) 0L else f.accountId,
-                    transferAccountId = if (ledgerChanged || !f.isTransfer) 0L else f.transferAccountId
+                    transferAccountId = if (ledgerChanged || !f.isTransfer) 0L else f.transferAccountId,
+                    tagsJson = Tags.encode(f.tags),
+                    photosJson = Tags.encode(f.photos)
                 )
+            }
+            // v16.11：分类预算即时反馈 —— 记完这一笔就把「还剩多少」说出来。
+            // 月底在统计页看到红色柱状图已经晚了，这里才是能改变下一次消费的时机。
+            if (!f.isTransfer && f.direction == Direction.EXPENSE) {
+                whisperCategoryBudget(targetId, f.categoryName)
             }
             reset(keepContext)
             onSaved()
+        }
+    }
+
+    /**
+     * 记完一笔后，若该分类已设月度预算且见底（≥80%）或超支，轻声提示一句。
+     *
+     * 只在「本次真的记了支出」时调用；编辑旧流水也会提示（同样是"现在的余额"），
+     * 因为用户关心的是结论，不是这一笔是新是旧。
+     */
+    private suspend fun whisperCategoryBudget(targetLedgerId: Long, categoryName: String) {
+        if (categoryName.isBlank()) return
+        val cat = repo.categoriesAll(targetLedgerId).first().firstOrNull {
+            it.name == categoryName && it.direction == Direction.EXPENSE && it.budgetCents > 0L
+        } ?: return
+        val now = System.currentTimeMillis()
+        val totals = repo.categoryTotals(
+            targetLedgerId,
+            Direction.EXPENSE,
+            DateExt.startOfMonth(now),
+            DateExt.endOfMonth(now)
+        ).first()
+        // 同名多行要累加（改过图标的历史流水会出现同名两条）
+        val used = totals.filter { it.name == categoryName }.sumOf { it.totalCents }
+        val budget = cat.budgetCents
+        if (budget <= 0L) return
+        val head = "${cat.emoji} $categoryName "
+        when {
+            used > budget ->
+                com.foldledger.ui.components.AppToastBus.show(
+                    head + "本月已超 ${Money.format(used - budget)}"
+                )
+            used * 100L >= budget * 80L -> {
+                val left = budget - used
+                val days = LedgerRhythm.daysLeftInMonth(now)
+                com.foldledger.ui.components.AppToastBus.show(
+                    head + "只剩 ${Money.format(left)} · $days 天，每天约 ${Money.format(left / days)}"
+                )
+            }
         }
     }
 
@@ -1770,6 +1856,34 @@ class AccountViewModel(
                 .sumOf { bal[it.id] ?: 0L }
         }.stateIn(viewModelScope, STOP_EAGER, 0L)
 
+    /**
+     * v16.11：信用卡账户的本期账单与还款倒计时。
+     *
+     * 只在设了还款日的信用卡账户上有值；其它账户不在 map 里，UI 直接不显示。
+     */
+    val creditInfo: StateFlow<Map<Long, CreditCycle.Info>> =
+        combine(
+            accounts,
+            repo.transactions(ledgerId),
+            balances
+        ) { accs, txns, bal ->
+            val now = System.currentTimeMillis()
+            val byAccount = txns.filter { it.accountId > 0L && it.direction == Direction.EXPENSE }
+                .groupBy { it.accountId }
+                .mapValues { (_, v) -> v.map { it.occurredAt to it.amountCents } }
+            accs.filter { it.type == AccountType.CREDIT && it.dueDay > 0 && !it.closed }
+                .mapNotNull { a ->
+                    CreditCycle.compute(
+                        now = now,
+                        billingDay = a.billingDay,
+                        dueDay = a.dueDay,
+                        limitCents = a.creditLimitCents,
+                        spent = byAccount[a.id].orEmpty(),
+                        balanceCents = bal[a.id] ?: a.initialBalanceCents
+                    )?.let { a.id to it }
+                }.toMap()
+        }.stateIn(viewModelScope, STOP_EAGER, emptyMap())
+
     fun create(
         name: String,
         type: Int,
@@ -1777,7 +1891,11 @@ class AccountViewModel(
         colorHex: String,
         initialBalanceCents: Long,
         includeInNetWorth: Boolean,
-        note: String
+        note: String,
+        /** v16.11：信用卡三件套，非信用卡账户传 0 */
+        creditLimitCents: Long = 0L,
+        billingDay: Int = 0,
+        dueDay: Int = 0
     ) = viewModelScope.launch {
         repo.createAccount(
             AccountEntity(
@@ -1788,7 +1906,10 @@ class AccountViewModel(
                 colorHex = colorHex,
                 initialBalanceCents = initialBalanceCents,
                 includeInNetWorth = includeInNetWorth,
-                note = note
+                note = note,
+                creditLimitCents = creditLimitCents,
+                billingDay = billingDay,
+                dueDay = dueDay
             )
         )
     }

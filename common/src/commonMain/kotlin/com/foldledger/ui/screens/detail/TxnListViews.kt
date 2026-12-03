@@ -118,6 +118,7 @@ import com.foldledger.ui.vm.LedgerDetailViewModel
 import com.foldledger.ui.vm.LedgerUi
 import com.foldledger.ui.vm.ReimburseSummary
 import com.foldledger.util.DateExt
+import com.foldledger.util.Tags
 import com.foldledger.util.Money
 import com.foldledger.util.ReimburseAging
 import com.foldledger.ui.theme.cardSurface
@@ -349,9 +350,13 @@ private fun TxnRow(
             // buildString + extraSummary，滚动长列表时是纯浪费
             val sub = remember(
                 txn.id, txn.categoryName, txn.note, txn.occurredAt, txn.extraJson,
-                projectName, accountName, sceneKey, txn.direction
+                projectName, accountName, sceneKey, txn.direction, txn.tagsJson
             ) {
                 buildString {
+                // v16.11：标签紧跟在备注前，一眼能看出这笔归在哪类事上
+                Tags.decode(txn.tagsJson).forEach { tag ->
+                    append("#$tag ")
+                }
                 // v5.1：归属项目放在最前面，扫一眼就知道这笔属于哪一趟差旅
                 if (!projectName.isNullOrBlank()) append("📁 $projectName")
                 // v6.1：这笔钱走的账户（转账已把两个账户写进标题，这里不再重复）

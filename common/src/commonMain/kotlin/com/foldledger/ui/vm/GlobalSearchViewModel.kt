@@ -10,6 +10,7 @@ import com.foldledger.data.db.Direction
 import com.foldledger.data.db.LedgerEntity
 import com.foldledger.data.db.TransactionEntity
 import com.foldledger.data.repo.LedgerRepository
+import com.foldledger.util.Tags
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -79,7 +80,9 @@ class GlobalSearchViewModel(private val repo: LedgerRepository) : ViewModel() {
             .filter { f.direction < 0 || it.direction == f.direction }
             .filter { from == 0L || it.occurredAt >= from }
             .filter {
-                q.isBlank() || DripCore.matchesQuery(it.categoryName, it.note, it.amountCents, q)
+                q.isBlank() || DripCore.matchesQuery(it.categoryName, it.note, it.amountCents, q) ||
+                    // v16.11：标签也参与搜索，打 #出差 就能把这一趟的都找出来
+                    Tags.contains(it.tagsJson, q)
             }
             .map { txn ->
                 val meta = nameOf[txn.ledgerId]

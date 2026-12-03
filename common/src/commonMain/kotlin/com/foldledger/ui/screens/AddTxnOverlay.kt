@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +87,8 @@ import com.foldledger.ui.theme.wellSurface
 import com.foldledger.ui.vm.AddTxnUiState
 import com.foldledger.ui.vm.AddTxnViewModel
 import com.foldledger.ui.vm.TxnFormState
+import com.foldledger.util.AmountExpr
+import com.foldledger.util.Tags
 import com.foldledger.util.DateExt
 import com.foldledger.util.Money
 import com.foldledger.ui.l10n.t
@@ -168,6 +172,8 @@ private fun TxnEditor(
     val ledger by vm.ledger.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val templates by vm.templates.collectAsStateWithLifecycle()
+    // v16.11：常用标签（从历史流水归纳，不需要先建标签库）
+    val tagLibrary by vm.tagLibrary.collectAsStateWithLifecycle()
     // v5.1：可归入的项目 / 空间
     val projects by vm.projects.collectAsStateWithLifecycle()
     // v6.1：可选的资产账户
@@ -272,6 +278,8 @@ private fun TxnEditor(
                             onPick = onPick,
                             onExtra = vm::setExtra,
                             onNote = vm::setNote,
+            onTagToggle = vm::toggleTag,
+            tagLibrary = tagLibrary,
                             onBackdate = vm::backdate,
                             onOpenPicker = onOpenDatePicker,
                             scrollable = true,
@@ -333,6 +341,8 @@ private fun TxnEditor(
                             onPick = onPick,
                             onExtra = vm::setExtra,
                             onNote = vm::setNote,
+            onTagToggle = vm::toggleTag,
+            tagLibrary = tagLibrary,
                             onBackdate = vm::backdate,
                             onOpenPicker = onOpenDatePicker,
                             scrollable = true,
@@ -415,6 +425,8 @@ private fun TxnEditor(
                                 onPick = onPick,
                                 onExtra = vm::setExtra,
                                 onNote = vm::setNote,
+            onTagToggle = vm::toggleTag,
+            tagLibrary = tagLibrary,
                                 onBackdate = vm::backdate,
                                 onOpenPicker = onOpenDatePicker,
                                 scrollable = true,
@@ -508,6 +520,8 @@ private fun TxnStackedBody(
     /** 紧凑头部（省掉「账本/常用模板/归入项目」三个小标题） */
     dense: Boolean = false
 ) {
+    // v16.11：标签库（从历史流水归纳）
+    val tagLibrary by vm.tagLibrary.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         if (showGrabber) SheetGrabber()
         Row(
@@ -573,6 +587,8 @@ private fun TxnStackedBody(
             onPick = onPick,
             onExtra = vm::setExtra,
             onNote = vm::setNote,
+            onTagToggle = vm::toggleTag,
+            tagLibrary = tagLibrary,
             onBackdate = vm::backdate,
             onOpenPicker = onOpenDatePicker,
             scrollable = true,
@@ -635,6 +651,10 @@ private fun PickArea(
     onSaveTemplate: () -> Unit,
     onExtra: (String, String) -> Unit,
     onNote: (String) -> Unit,
+    /** v16.11：点标签芯片（已选则取消） */
+    onTagToggle: (String) -> Unit = {},
+    /** v16.11：常用标签库（按使用频次，最多展示前 6 个） */
+    tagLibrary: List<String> = emptyList(),
     onBackdate: (Int) -> Unit,
     onOpenPicker: () -> Unit,
     scrollable: Boolean,
@@ -642,6 +662,9 @@ private fun PickArea(
 ) {
     val scrollMod = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
     val gap = if (compact) Space.sm else Space.md
+    // v16.11 标签输入态：默认收起，点了「＋ 标签」才展开
+    var addingTag by remember { mutableStateOf(false) }
+    var tagInput by remember { mutableStateOf("") }
     // v12.0.1：滚动区的下沿原来是"一刀切"—— 分类第二行会被齐刷刷砍在字中间，
     // 紧贴着下面的「支出金额」，看起来像排版塌了。这里在下沿盖一层几像素的
     // 渐隐，让滚到边界的内容"化"进纸面（不裁字，只淡出）。
@@ -989,6 +1012,97 @@ private fun PickArea(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+
+        // v16.11 标签：已选的排在前面（带 ×），后面跟着从历史流水里归纳出的常用标签。
+        // 标签库是"归纳"出来的，不是让用户先去建 —— 记账时多一步就是一个放弃的理由。
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            form.tags.forEach { tag ->
+                Box(
+                    Modifier
+                        .glassChip(shape = RoundedCornerShape(Radius.sm))
+                        .clickableScale(pressedScale = 0.92f) { onTagToggle(tag) }
+                ) {
+                    Text(
+                        "#$tag  ×",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+            if (form.tags.size < 5) {
+                tagLibrary.filter { lib -> form.tags.none { it.equals(lib, ignoreCase = true) } }
+                    .take(4)
+                    .forEach { tag ->
+                        Box(
+                            Modifier
+                                .glassChip(shape = RoundedCornerShape(Radius.sm))
+                                .clickableScale(pressedScale = 0.92f) { onTagToggle(tag) }
+                        ) {
+                            Text(
+                                "#$tag",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                Box(
+                    Modifier
+                        .glassChip(shape = RoundedCornerShape(Radius.sm))
+                        .clickableScale(pressedScale = 0.92f) { addingTag = !addingTag }
+                ) {
+                    Text(
+                        t("＋ 标签"),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+        // 输入框只在点了「＋ 标签」时出现：默认不占地方，也不逼着用户给每笔都打标签
+        if (addingTag) {
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = tagInput,
+                onValueChange = { tagInput = it },
+                placeholder = { Text(t("打几个字，回车添加；多个用逗号分隔")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        Tags.parseInput(tagInput).forEach(onTagToggle)
+                        tagInput = ""
+                        addingTag = false
+                    }
+                )
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                t("确定"),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .clip(RoundedCornerShape(Radius.sm))
+                    .clickableScale(pressedScale = 0.92f) {
+                        Tags.parseInput(tagInput).forEach(onTagToggle)
+                        tagInput = ""
+                        addingTag = false
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
 
         Spacer(Modifier.height(Space.md))
         Text(
@@ -1402,6 +1516,17 @@ private fun KeyArea(
                         modifier = Modifier.pressPulse(form.amountText)
                     )
                 }
+                // v16.11：带运算符时把结果算出来给用户看，
+                // 免得"看着 12.5+3.8 就按了保存"心里没底
+                if (AmountExpr.hasOperator(form.amountText)) {
+                    val total = form.amountCents
+                    Text(
+                        if (total != null) "= ${Money.format(total)}" else t("还算不出来"),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (total != null) accent else MaterialTheme.colorScheme.error
+                    )
+                }
                 if (form.categoryName.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CategoryIcon(ref = form.categoryEmoji, size = 18.dp, fontSize = 13)
@@ -1539,20 +1664,42 @@ private fun NumberPad(
             }
         }
         Column(Modifier.weight(1f)) {
+            // v16.11：加减键（AA 分摊、小票多件、打车分段）。放在右侧一列，
+            // 与数字区同高，不挤压数字键宽度 —— 手机竖屏下 3 列数字已经是下限。
             PadKey(
-                label = t("清空"),
+                label = "＋",
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(3.dp),
+                onClick = { onKey("+") },
+                onPressFeedback = { AppHaptics.key() },
+                fontSize = 17
+            )
+            PadKey(
+                label = "－",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(3.dp),
+                onClick = { onKey("-") },
+                onPressFeedback = { AppHaptics.key() },
+                fontSize = 17
+            )
+            PadKey(
+                label = t("清空"),
+                modifier = Modifier
+                    .weight(0.9f)
+                    .fillMaxWidth()
+                    .padding(3.dp),
                 onClick = { onKey("clear") },
                 onPressFeedback = { AppHaptics.tap() },
-                fontSize = 15
+                fontSize = 13
             )
             PadKey(
                 label = t("保存"),
                 modifier = Modifier
-                    .weight(2f)
+                    .weight(1.1f)
                     .fillMaxWidth()
                     .padding(3.dp),
                 // v9.7.1：条件不满足时点「保存」不该有任何副作用

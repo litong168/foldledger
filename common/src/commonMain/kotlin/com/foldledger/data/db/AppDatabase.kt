@@ -12,7 +12,7 @@ import androidx.sqlite.execSQL
  * 单独抽成常量是为了让 [Database] 注解与「库版本过新」检查读同一个值 ——
  * 以前两处各写一个 12，加迁移时只改注解就会漏掉降级判断。
  */
-const val DB_SCHEMA_VERSION: Int = 12
+const val DB_SCHEMA_VERSION: Int = 13
 
 @Database(
     entities = [
@@ -338,14 +338,46 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * 迁移链 1→12（全显式，见各自 MIGRATION_* 注释）。双端共用。
+         * v12 -> v13（v16.11 信用卡账单 + 标签 + 收据照片）：
+         *
+         * 1) accounts 三个字段：额度 / 账单日 / 还款日 —— 默认 0 = 没设，老账户行为不变；
+         * 2) transactions 两个字段：tagsJson / photosJson —— 默认空串，老流水照旧。
+         *
+         * ⚠️ 两次 ALTER 的顺序必须与 [TransactionEntity] / [AccountEntity] 里
+         * **字段声明顺序**一致（新列都在类尾）：SQLite 的 ADD COLUMN 只追加到表尾，
+         * 顺序错了 Room 启动校验直接判 schema 不匹配，App 打不开。
+         *
+         * 五个字段全部带默认值，所以老数据不需要任何回填 —— 零数据改写的迁移最安全。
+         */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SQLiteConnection) {
+                db.execSQL(
+                    "ALTER TABLE `accounts` ADD COLUMN `creditLimitCents` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `accounts` ADD COLUMN `billingDay` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `accounts` ADD COLUMN `dueDay` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `transactions` ADD COLUMN `tagsJson` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `transactions` ADD COLUMN `photosJson` TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
+        /**
+         * 迁移链 1→13（全显式，见各自 MIGRATION_* 注释）。双端共用。
          * 构建数据库的差异（Android 用 Context、桌面用 JVM 驱动）见 platform 包，
          * 这里只负责迁移清单 —— 缺迁移绝不 fallbackToDestructiveMigration。
          */
         val MIGRATIONS: List<Migration> get() = listOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
             MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
-            MIGRATION_10_11, MIGRATION_11_12
+            MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
         )
     }
 }

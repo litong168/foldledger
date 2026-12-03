@@ -61,6 +61,7 @@ import com.foldledger.ui.theme.LocalDirectionColors
 import com.foldledger.ui.theme.Radius
 import com.foldledger.ui.theme.Space
 import com.foldledger.ui.vm.AccountViewModel
+import com.foldledger.util.CreditCycle
 import com.foldledger.util.Money
 import com.foldledger.ui.l10n.t
 
@@ -86,6 +87,8 @@ fun AccountManageScreen(
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val balances by vm.balances.collectAsStateWithLifecycle()
     val netWorth by vm.netWorth.collectAsStateWithLifecycle()
+    // v16.11：信用卡本期账单 / 还款倒计时
+    val creditInfo by vm.creditInfo.collectAsStateWithLifecycle()
 
     /** null = 关闭；id=0 表示新建 */
     var editing by remember { mutableStateOf<AccountEntity?>(null) }
@@ -136,6 +139,7 @@ fun AccountManageScreen(
                     AccountRow(
                         account = acc,
                         balanceCents = balances[acc.id] ?: acc.initialBalanceCents,
+                        credit = creditInfo[acc.id],
                         onClick = { editing = acc },
                         onDelete = { deleting = acc }
                     )
@@ -172,9 +176,12 @@ fun AccountManageScreen(
         AccountEditorDialog(
             initial = acc,
             onDismiss = { editing = null },
-            onSave = { name, type, emoji, colorHex, initial, includeNet, note ->
+            onSave = { name, type, emoji, colorHex, initial, includeNet, note, limit, billingDay, dueDay ->
                 if (acc.id == 0L) {
-                    vm.create(name, type, emoji, colorHex, initial, includeNet, note)
+                    vm.create(
+                        name, type, emoji, colorHex, initial, includeNet, note,
+                        creditLimitCents = limit, billingDay = billingDay, dueDay = dueDay
+                    )
                 } else {
                     vm.update(
                         acc.copy(
@@ -184,7 +191,10 @@ fun AccountManageScreen(
                             colorHex = colorHex,
                             initialBalanceCents = initial,
                             includeInNetWorth = includeNet,
-                            note = note
+                            note = note,
+                            creditLimitCents = limit,
+                            billingDay = billingDay,
+                            dueDay = dueDay
                         )
                     )
                 }
@@ -264,6 +274,8 @@ private fun NetWorthCard(netWorth: Long, accountCount: Int) {
 private fun AccountRow(
     account: AccountEntity,
     balanceCents: Long,
+    /** v16.11：信用卡的本期账单 / 还款倒计时；null = 不显示 */
+    credit: CreditCycle.Info? = null,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -340,6 +352,36 @@ private fun AccountRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )
                 }
+                // v16.11：信用卡一行说清「本期刷了多少、还有几天要还」。
+                // 3 天内用琥珀、今天到期用支出红 —— 颜色是最后一道提醒，不做弹窗。
+                if (credit != null) {
+                    Spacer(Modifier.height(3.dp))
+                    val urgent = credit.daysLeft <= 0
+                    val soon = credit.daysLeft in 1..3
+                    val color = when {
+                        urgent -> dc.expense
+                        soon -> DueAmber
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(
+                        buildString {
+                            append("本期 ${Money.format(credit.billCents)} · ")
+                            append(
+                                when {
+                                    urgent -> "今天还款"
+                                    credit.daysLeft == 1 -> "明天还款"
+                                    else -> "${credit.daysLeft} 天后还款"
+                                }
+                            )
+                            credit.limitUsed?.let {
+                                append(" · 额度已用 ${(it * 100).toInt()}%")
+                            }
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = if (urgent || soon) FontWeight.Medium else FontWeight.Normal,
+                        color = color
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -378,7 +420,12 @@ private fun AccountRow(
 private fun AccountEditorDialog(
     initial: AccountEntity,
     onDismiss: () -> Unit,
-    onSave: (name: String, type: Int, emoji: String, colorHex: String, initial: Long, includeNet: Boolean, note: String) -> Unit
+    onSave: (
+        name: String, type: Int, emoji: String, colorHex: String, initial: Long,
+        includeNet: Boolean, note: String,
+        /** v16.11 信用卡三件套（非信用卡恒传 0） */
+        creditLimitCents: Long, billingDay: Int, dueDay: Int
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf(initial.name) }
     var type by remember { mutableStateOf(initial.type) }
@@ -389,6 +436,16 @@ private fun AccountEditorDialog(
     }
     var includeNet by remember { mutableStateOf(initial.includeInNetWorth) }
     var note by remember { mutableStateOf(initial.note) }
+    // v16.11：信用卡的额度 / 账单日 / 还款日
+    var limitText by remember {
+        mutableStateOf(if (initial.creditLimitCents > 0L) Money.centsToPlain(initial.creditLimitCents) else "")
+    }
+    var billingText by remember {
+        mutableStateOf(if (initial.billingDay > 0) initial.billingDay.toString() else "")
+    }
+    var dueText by remember {
+        mutableStateOf(if (initial.dueDay > 0) initial.dueDay.toString() else "")
+    }
     // v16.9.1：自定义图标 / 自定义 HEX 默认收起，见下方说明
     var advanced by remember { mutableStateOf(false) }
 
@@ -479,6 +536,45 @@ private fun AccountEditorDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                // v16.11：信用卡才有这三项。额度只是参考值（不参与余额计算），
+                // 真正有用的是账单日/还款日 —— 明细页会按它们提示"还有几天要还"。
+                if (type == AccountType.CREDIT) {
+                    OutlinedTextField(
+                        value = limitText,
+                        onValueChange = { limitText = it },
+                        label = { Text("额度（元，可留空）") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = billingText,
+                            onValueChange = { v -> billingText = v.filter { it.isDigit() }.take(2) },
+                            label = { Text("账单日") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = dueText,
+                            onValueChange = { v -> dueText = v.filter { it.isDigit() }.take(2) },
+                            label = { Text("还款日") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        "每月几号（1~28），留空就不提醒。账单日算的是「上期账单之后到今天」的消费。",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 // v9.9.0：让普通用户手打 #3B82F6 是不现实的 —— 给一排色点，选中的带描边。
                 Text(t("颜色"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -586,7 +682,14 @@ private fun AccountEditorDialog(
                                 colorHex.ifBlank { "#3B82F6" },
                                 cents,
                                 includeNet,
-                                note.trim()
+                                note.trim(),
+                                // 只有信用卡才保存这三项 —— 换成储蓄卡时残留的值要清掉，
+                                // 否则以后又切回信用卡会冒出莫名其妙的账单日
+                                if (type == AccountType.CREDIT) {
+                                    Money.parseToCents(limitText.ifBlank { "0" }) ?: 0L
+                                } else 0L,
+                                if (type == AccountType.CREDIT) billingText.toIntOrNull()?.coerceIn(1, 28) ?: 0 else 0,
+                                if (type == AccountType.CREDIT) dueText.toIntOrNull()?.coerceIn(1, 28) ?: 0 else 0
                             )
                         }
                     }
@@ -605,3 +708,6 @@ private fun AccountEditorDialog(
         }
     )
 }
+
+/** 还款日临近时的琥珀色（与统计页「快到上限」同一个值，别再各写一个色号） */
+private val DueAmber = Color(0xFFB07A22)

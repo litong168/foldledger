@@ -814,5 +814,13 @@ object EnStrings {
         "将新建账本：" to "New ledgers to create: ",
         "从鲨鱼记账导入" to "Imported from Shayu",
         "文件里没找到可导入的流水。" to "No importable records found in the file.",
+        "还算不出来" to "Not computable yet",
+        "记账节奏" to "Bookkeeping rhythm",
+        "天连续" to "days in a row",
+        "连续断了" to "Streak broken",
+        "还没开始" to "Not started yet",
+        "今天记一笔，连续就接上了" to "Log one today to pick the streak back up",
+        "＋ 标签" to "+ Tag",
+        "打几个字，回车添加；多个用逗号分隔" to "Type a tag, Enter to add; separate with commas",
     )
 }

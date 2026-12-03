@@ -116,6 +116,10 @@ object EntityCodec {
             .put("deletedAt", e.deletedAt)
             .put("updatedAt", e.updatedAt)
             .put("updatedByDeviceId", e.updatedByDeviceId)
+            // v16.11 信用卡三件套：老版本读到会忽略，新版本读老数据 opt* 兜底 0
+            .put("creditLimitCents", e.creditLimitCents)
+            .put("billingDay", e.billingDay)
+            .put("dueDay", e.dueDay)
             .toString()
     )
 
@@ -166,6 +170,9 @@ object EntityCodec {
             .put("updatedByDeviceId", e.updatedByDeviceId)
             // v16.9 转账：老版本读到这个键会忽略，新版本读老数据 optLong 兜底 0
             .put("transferAccountId", e.transferAccountId)
+            // v16.11 标签与收据（JSON 数组字符串）
+            .put("tagsJson", e.tagsJson)
+            .put("photosJson", e.photosJson)
             .toString()
     )
 
@@ -256,7 +263,10 @@ object EntityCodec {
             createdAt = optLong("createdAt", r.updatedAt),
             deletedAt = optLong("deletedAt", r.deletedAt),
             updatedAt = optLong("updatedAt", r.updatedAt),
-            updatedByDeviceId = optLong("updatedByDeviceId", r.updatedByDeviceId)
+            updatedByDeviceId = optLong("updatedByDeviceId", r.updatedByDeviceId),
+            creditLimitCents = optLong("creditLimitCents", 0L),
+            billingDay = optInt("billingDay", 0),
+            dueDay = optInt("dueDay", 0)
         )
     }
 
@@ -301,7 +311,9 @@ object EntityCodec {
             deletedAt = optLong("deletedAt", r.deletedAt),
             updatedAt = optLong("updatedAt", r.updatedAt),
             updatedByDeviceId = optLong("updatedByDeviceId", r.updatedByDeviceId),
-            transferAccountId = optLong("transferAccountId", 0L)
+            transferAccountId = optLong("transferAccountId", 0L),
+            tagsJson = optString("tagsJson", ""),
+            photosJson = optString("photosJson", "")
         )
     }
 

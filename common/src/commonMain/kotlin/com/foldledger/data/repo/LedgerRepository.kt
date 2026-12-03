@@ -539,7 +539,11 @@ class LedgerRepository(
         projectId: Long = 0L,
         accountId: Long = 0L,
         /** v16.9：转账的转入账户（direction = [Direction.TRANSFER] 时才有值） */
-        transferAccountId: Long = 0L
+        transferAccountId: Long = 0L,
+        /** v16.11：标签 JSON 数组字符串 */
+        tagsJson: String = "",
+        /** v16.11：收据照片相对路径 JSON 数组 */
+        photosJson: String = ""
     ): Long {
         val id = nextTxnId()
         return txnDao.insert(
@@ -557,7 +561,9 @@ class LedgerRepository(
                 reimburseState = reimburseState,
                 projectId = projectId,
                 accountId = accountId,
-                transferAccountId = transferAccountId
+                transferAccountId = transferAccountId,
+                tagsJson = tagsJson,
+                photosJson = photosJson
             ).touched()
         )
     }

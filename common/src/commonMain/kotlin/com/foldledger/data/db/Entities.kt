@@ -221,7 +221,18 @@ data class AccountEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val deletedAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val updatedByDeviceId: Long = 0L
+    val updatedByDeviceId: Long = 0L,
+    /**
+     * v16.11 信用卡额度（分）。0 = 没设额度（额度只是参考值，不参与余额计算）。
+     *
+     * 只有 [AccountType.CREDIT] 用得上，但不必单独建表 ——
+     * 分表会让「账户列表」要合并两个来源，只为三个字段不值得。
+     */
+    val creditLimitCents: Long = 0L,
+    /** v16.11 账单日（1~28）；0 = 没设。每月这几号出账单 */
+    val billingDay: Int = 0,
+    /** v16.11 还款日（1~28）；0 = 没设。每月这几号前要还上 */
+    val dueDay: Int = 0
 )
 
 /** 账户类型 */
@@ -302,7 +313,22 @@ data class TransactionEntity(
      *
      * 转出账户沿用 [accountId]。
      */
-    val transferAccountId: Long = 0L
+    val transferAccountId: Long = 0L,
+    /**
+     * v16.11 标签：JSON 数组字符串，如 `["出差","可报销"]`；空 = 没打标签。
+     *
+     * 为什么不建独立表：标签是**流水自身的属性**（跟着行一起同步、一起备份、一起删），
+     * 独立表要额外维护"标签库"和多对多关系，还要为它加一套同步顺序。
+     * 这里用 JSON 存，筛选在内存里做 —— 流水量级（几千条）完全够用。
+     */
+    val tagsJson: String = "",
+    /**
+     * v16.11 收据照片：JSON 数组，存**相对路径**（如 `["receipts/2026/12/abc.jpg"]`）。
+     *
+     * 存相对路径而不是绝对路径，换电脑 / 换手机后只要目录整体搬过去就还能找到；
+     * 也避免把 `/Users/xxx` 这种本机信息写进同步数据。
+     */
+    val photosJson: String = ""
 )
 
 // ---------------- 统计投影 ----------------

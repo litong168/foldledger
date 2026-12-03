@@ -207,6 +207,9 @@ object BackupFormat {
                 accountId = o.optLong("accountId", 0L),
                 // v16.9：老备份没有这个字段 → 0（非转账）。VERSION 保持 1，纯可选键
                 transferAccountId = o.optLong("transferAccountId", 0L),
+                // v16.11：同理，老备份没有就是「无标签 / 无收据」
+                tagsJson = o.optString("tagsJson", ""),
+                photosJson = o.optString("photosJson", ""),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
             )
         }
@@ -283,7 +286,10 @@ object BackupFormat {
                     includeInNetWorth = o.optBoolean("includeInNetWorth", true),
                     note = o.optString("note"),
                     closed = o.optBoolean("closed", false),
-                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    creditLimitCents = o.optLong("creditLimitCents", 0L),
+                    billingDay = o.optInt("billingDay", 0),
+                    dueDay = o.optInt("dueDay", 0)
                 )
             }
         )
@@ -362,6 +368,8 @@ object BackupFormat {
         put("projectId", t.projectId)
         put("accountId", t.accountId)
         put("transferAccountId", t.transferAccountId)
+        put("tagsJson", t.tagsJson)
+        put("photosJson", t.photosJson)
         put("createdAt", t.createdAt)
     }
 
@@ -405,6 +413,9 @@ object BackupFormat {
         put("note", a.note)
         put("closed", a.closed)
         put("createdAt", a.createdAt)
+        put("creditLimitCents", a.creditLimitCents)
+        put("billingDay", a.billingDay)
+        put("dueDay", a.dueDay)
     }
 
     /** v5.7 周期性记账。字段与 [RecurringEntity] 一一对应，恢复时 id 会重映射 */
