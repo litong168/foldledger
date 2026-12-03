@@ -1189,7 +1189,7 @@ private fun AutoDiagDialog(context: Context, onDismiss: () -> Unit) {
 internal fun AboutCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val manager = remember { com.foldledger.data.update.UpdateManager(ServiceLocator.preferences) }
+    val manager = remember { com.foldledger.data.update.UpdateAgent.manager }
     var showDonation by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
@@ -1238,6 +1238,21 @@ internal fun AboutCard() {
             title = t("支持作者"),
             subtitle = t("滴水记账免费开源，自愿打赏")
         ) { showDonation = true }
+        // v16.15：自动预下载状态（后台检测/下载/就绪，一行说清现在到哪一步了）
+        val auState = com.foldledger.data.update.UpdateAgent.state.value
+        val auText = when (auState) {
+            is com.foldledger.data.update.UpdateAgent.State.Checking -> t("正在检查更新…")
+            is com.foldledger.data.update.UpdateAgent.State.Downloading -> {
+                val (done, total) = auState.done to auState.total
+                if (total > 0) t("正在后台下载更新…") + " ${(done * 100 / total)}%"
+                else t("正在后台下载更新…")
+            }
+            is com.foldledger.data.update.UpdateAgent.State.Ready ->
+                t("更新已就绪") + " v${auState.info.versionName}"
+            is com.foldledger.data.update.UpdateAgent.State.Failed -> t("后台下载未完成，稍后自动重试")
+            else -> t("启动时自动检查更新，下载在后台进行")
+        }
+        InfoRow(t("自动更新"), auText)
     }
 
     if (showDonation) {

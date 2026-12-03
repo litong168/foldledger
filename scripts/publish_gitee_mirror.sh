@@ -58,7 +58,8 @@ APK_SIZE="$(stat -c%s "$APK")"
 EXE_SIZE="$(stat -c%s "$EXE")"
 APK_ASSET="drip-ledger-v${VERSION}-arm64.apk"
 EXE_ASSET="drip-ledger-v${VERSION}-win-x64-setup.exe"
-NOTES="滴水记账 v${VERSION}（versionCode ${VERSION_CODE}），双端同版。"
+# v16.15：notes 从 CHANGELOG.md 提取本版本段（纯文本）；找不到日志段直接失败
+NOTES="$(python scripts/extract_changelog.py "$VERSION")"
 echo "  apk=$APK_SIZE exe=$EXE_SIZE"
 
 echo "== 3/6 找/建 Release ${TAG} =="

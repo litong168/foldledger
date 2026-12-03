@@ -844,5 +844,17 @@ object EnStrings {
         "账面多记" to "Books over-recorded",
         "保存将记一笔「余额调整」把账面拉平" to "Saving records a \"balance adjustment\" to level the books",
         "记一笔调整" to "Record adjustment",
+        "更新日志" to "Release Notes",
+        "更新已就绪" to "Update ready",
+        "发现重要更新" to "Important update",
+        "已下载并校验完成，退出并安装后即可使用新版。" to "Downloaded and verified. Quit and install to use the new version.",
+        "退出并安装" to "Quit and install",
+        "稍后提醒" to "Remind me later",
+        "正在检查更新…" to "Checking for updates…",
+        "正在后台下载更新…" to "Downloading update in background…",
+        "后台下载未完成，稍后自动重试" to "Background download incomplete — will retry automatically",
+        "启动时自动检查更新，下载在后台进行" to "Checks for updates on startup; downloads run in background",
+        "自动更新" to "Auto update",
+        "退出并安装后即可使用新版" to "Quit and install to use the new version",
     )
 }

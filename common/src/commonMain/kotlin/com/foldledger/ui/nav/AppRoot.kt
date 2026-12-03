@@ -39,6 +39,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.foldledger.data.update.UpdateAgent
+import com.foldledger.ui.screens.UpdateReadyDialog
+import com.foldledger.ui.vm.AddTxnUiState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
@@ -238,6 +241,23 @@ fun AppRoot(pendingQuickAdd: MutableState<Boolean> = mutableStateOf(false)) {
 
         // ---- 高刷新率：默认恒开启，不再提供开关（桌面 no-op）----
         ApplyHighRefreshRate()
+
+        // ---- v16.15：自动更新预下载完成后的「更新已就绪」提醒 ----
+        // 适当时机 = 记账浮层没开着（AddTxnUiState.editing）；浮层开着就等关了再弹。
+        val updateReady = UpdateAgent.state.value
+        if (updateReady is UpdateAgent.State.Ready &&
+            UpdateAgent.promptPending &&
+            !AddTxnUiState.editing
+        ) {
+            UpdateReadyDialog(
+                info = updateReady.info,
+                onInstall = {
+                    UpdateAgent.promptPending = false
+                    UpdateAgent.installNow()
+                },
+                onLater = { UpdateAgent.deferPrompt() }
+            )
+        }
 
         var currentLedgerId by rememberSaveable { mutableStateOf<Long?>(null) }
         // v16.5：是否已经做过"恢复上次账本"这一步。冷启动时账本列表和 settings

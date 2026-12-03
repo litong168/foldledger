@@ -92,7 +92,16 @@ fun main(args: Array<String>) {
             size = DpSize((saved?.w ?: 1080).dp, (saved?.h ?: 760).dp)
         )
         LaunchedEffect(Unit) { reminder.start() }
-        LaunchedEffect(Unit) { DesktopAutoUpdater.startBackgroundCheck() }
+        LaunchedEffect(Unit) {
+            // v16.15：自动更新 —— 冷启动 8 秒后检查并后台预下载（Gitee 优先三级换源），
+            // 就绪后由 AppRoot 弹「更新已就绪 · 退出并安装」提醒（记账输入中不打扰）。
+            com.foldledger.data.update.UpdateAgent.start(
+                platform = "windows",
+                downloadDir = File(System.getProperty("user.home"), ".foldledger/updates"),
+                isDesktop = true,
+                installAction = { DesktopAutoUpdater.installFile(it) }
+            )
+        }
         LaunchedEffect(Unit) {
             // 「退出并安装」时用来关掉本进程，好让安装器替换文件
             DesktopAutoUpdater.onExit = { exitApplication() }

@@ -44,8 +44,8 @@ object DesktopAutoUpdater {
     val progress = mutableStateOf(0L to -1L)
     val lastError = mutableStateOf<String?>(null)
 
-    /** 更新管理器（用共享偏好） */
-    private val manager by lazy { UpdateManager(ServiceLocator.preferences) }
+    /** 更新管理器（v16.15 起与自动预下载共享同一个实例，busy 互斥） */
+    private val manager get() = com.foldledger.data.update.UpdateAgent.manager
 
     /** 供 UI 直接读取的完整更新信息（含 versionCode，跳过要用） */
     val managerAvailable: UpdateManager.Available? get() = manager.available
@@ -106,6 +106,8 @@ object DesktopAutoUpdater {
     suspend fun downloadGithubUpdate(): Boolean {
         val info = updateInfo.value ?: return false
         if (!info.fromGithub) return true // 本地包无需下载
+        // 手动下载优先：让自动预下载让出目标文件
+        com.foldledger.data.update.UpdateAgent.pauseAuto()
         busy.value = true
         lastError.value = null
         try {
@@ -220,7 +222,14 @@ object DesktopAutoUpdater {
     fun installUpdate(): Boolean {
         val info = updateInfo.value ?: return false
         if (!info.isInstaller) return false
-        val f = File(info.path)
+        return installFile(File(info.path))
+    }
+
+    /**
+     * v16.15：安装指定安装包文件（自动预下载就绪后走这条）。
+     * 与 [installUpdate] 同一套动作：起 setup → 退出本进程（同 UpgradeCode 覆盖安装）。
+     */
+    fun installFile(f: File): Boolean {
         if (!f.isFile) return false
         val started = runCatching { ProcessBuilder(f.absolutePath).start() }.isSuccess
         if (started) onExit()

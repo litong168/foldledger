@@ -45,7 +45,9 @@ APK_NAME="drip-ledger-v${VERSION}-arm64.apk"
 EXE_NAME="drip-ledger-v${VERSION}-win-x64-setup.exe"
 # ⚠️ notes 用纯文本：App 的更新弹窗直接把 notes 当纯文本显示（不渲染 Markdown），
 #   写 `## 标题` 会原样露出井号。详见 16.6.0 真机验收记录。
-NOTES="$(printf '滴水记账 v%s（versionCode %s），双端同版。内置简体中文 / English 界面，下载对应平台的安装包即可。' "$VERSION" "$VERSION_CODE")"
+# v16.15：notes 从 CHANGELOG.md 提取本版本段（extract_changelog.py 会去掉 Markdown 记号）；
+#   找不到日志段直接失败 —— 每次发版必须让用户知道更新了什么。
+NOTES="$(python scripts/extract_changelog.py "$VERSION")"
 python - "$VERSION" "$VERSION_CODE" "$APK_NAME" "$APK_SIZE" "$APK_SHA" "$EXE_NAME" "$EXE_SIZE" "$EXE_SHA" "$NOTES" <<'PY' > update-manifest.json
 import json, sys
 v, code, apk_n, apk_s, apk_h, exe_n, exe_s, exe_h, notes = sys.argv[1:10]

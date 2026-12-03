@@ -56,6 +56,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppRoot(pendingQuickAdd = pendingQuickAdd)
         }
+
+        // v16.15：自动更新 —— 冷启动 8 秒后检查并后台预下载，运行期每 6 小时复查。
+        // 预下载完成且记账浮层没开着时，AppRoot 会弹「更新已就绪」提醒。
+        com.foldledger.data.update.UpdateAgent.start(
+            platform = "android",
+            downloadDir = com.foldledger.update.AndroidUpdateInstaller.updateDir(this),
+            isDesktop = false,
+            installAction = { file ->
+                com.foldledger.update.AndroidUpdateInstaller.install(this, file)
+            }
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

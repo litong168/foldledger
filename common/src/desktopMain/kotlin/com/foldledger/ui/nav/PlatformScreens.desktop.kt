@@ -456,12 +456,25 @@ private fun StartupCard(settings: AppSettings, appVm: AppViewModel) {
             }
         }
         Spacer(Modifier.height(6.dp))
+        // v16.15：自动预下载状态（启动/周期检查 → 后台下载 → 就绪待装）
+        val auState = com.foldledger.data.update.UpdateAgent.state.value
         Text(
             DesktopAutoUpdater.updateInfo.value?.let {
                 if (it.fromGithub) "发现新版本 v${it.versionName}，已弹出更新提示"
                 else if (it.isInstaller) "发现本地安装包 v${it.versionName}，点上方安装"
                 else "发现旧版绿色包 v${it.versionName}"
-            } ?: "当前版本 v$APP_VERSION_NAME（$APP_VERSION_CODE）；优先从 GitHub 检查",
+            } ?: when (auState) {
+                is com.foldledger.data.update.UpdateAgent.State.Checking -> t("正在检查更新…")
+                is com.foldledger.data.update.UpdateAgent.State.Downloading -> {
+                    val (done, total) = auState.done to auState.total
+                    if (total > 0) t("正在后台下载更新…") + " ${(done * 100 / total)}%"
+                    else t("正在后台下载更新…")
+                }
+                is com.foldledger.data.update.UpdateAgent.State.Ready ->
+                    t("更新已就绪") + " v${auState.info.versionName} · " + t("退出并安装后即可使用新版")
+                is com.foldledger.data.update.UpdateAgent.State.Failed -> t("后台下载未完成，稍后自动重试")
+                else -> "当前版本 v$APP_VERSION_NAME（$APP_VERSION_CODE）；启动时自动检查更新"
+            },
             fontSize = 11.sp, lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

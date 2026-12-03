@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,6 +126,13 @@ fun UpdateAvailableDialog(
         text = {
             Column {
                 Text(
+                    t("更新日志"),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
                     info.notes.ifBlank { t("已发布新版本，建议更新。") },
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
@@ -160,6 +168,71 @@ fun UpdateAvailableDialog(
                 TextButton(onClick = onCancel) { Text(t("取消下载")) }
             } else if (!info.force) {
                 TextButton(onClick = onSkip) { Text(t("跳过此版本")) }
+            }
+        },
+        scrollable = true
+    )
+}
+
+/**
+ * 「更新已就绪」提醒（v16.15 自动预下载完成后）。
+ *
+ * 与 [UpdateAvailableDialog] 的分工：那个是"发现新版、要下载"；
+ * 这个是**下载校验都完成了**、只差安装 —— 所以按钮是「退出并安装」而不是「立即更新」，
+ * 也没有下载进度条。时序由 [com.foldledger.data.update.UpdateAgent] 控制：
+ * 记账浮层开着时不弹，等空闲再弹。
+ */
+@Composable
+fun UpdateReadyDialog(
+    info: UpdateManager.Available,
+    onInstall: () -> Unit,
+    onLater: () -> Unit
+) {
+    GlassDialog(
+        // 强制更新不许点外面跑掉；非强制点外面 = 稍后提醒
+        onDismissRequest = { if (!info.force) onLater() },
+        title = {
+            Text(
+                if (info.force) t("发现重要更新") + " v${info.versionName}"
+                else t("更新已就绪") + " v${info.versionName}",
+                fontSize = 17.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    t("已下载并校验完成，退出并安装后即可使用新版。"),
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    t("更新日志"),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    info.notes.ifBlank { t("已发布新版本，建议更新。") },
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            AccentPill(
+                text = t("退出并安装"),
+                fontSize = 13,
+                onClick = onInstall
+            )
+        },
+        dismissButton = {
+            if (!info.force) {
+                TextButton(onClick = onLater) { Text(t("稍后提醒")) }
             }
         },
         scrollable = true

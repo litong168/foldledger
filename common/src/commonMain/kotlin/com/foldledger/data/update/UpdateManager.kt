@@ -195,6 +195,9 @@ class UpdateManager(private val prefs: AppPreferences) {
         val info = available ?: throw IllegalStateException("没有可用的更新")
         dir.mkdirs()
         val dest = File(dir, info.asset.name)
+        // v16.15：同版本安装包已在本地（预下载完成进程重启 / 手动重下）——
+        // size + sha 都对就直接用，绝不重复下载
+        if (fileValid(dest, info.asset)) return dest
         val primary = info.downloadUrl
         var last: Exception? = null
         var sawSlow = false
@@ -312,6 +315,22 @@ class UpdateManager(private val prefs: AppPreferences) {
         )
         val asset = UpdateChecker.mirrorAsset(manifest, platform, info.versionCode) ?: return null
         return asset.url.ifBlank { UpdateHttp.giteeAssetUrl(asset.name) }
+    }
+
+    /**
+     * 本地文件是否就是这个资产的完整安装包（size + sha256 都匹配）。
+     *
+     * 预下载缓存判定用：进程重启后发现同版本已下完 → 跳过下载直接就绪；
+     * sha 缺失（老清单）时只看 size，宁可放过也不要误杀。
+     */
+    suspend fun fileValid(file: File, asset: UpdateChecker.Asset): Boolean {
+        if (!file.isFile) return false
+        if (asset.size > 0 && file.length() != asset.size) return false
+        if (asset.sha256.isNotBlank()) {
+            val actual = UpdateHttp.sha256(file)
+            if (!actual.equals(asset.sha256, ignoreCase = true)) return false
+        }
+        return true
     }
 
     companion object {

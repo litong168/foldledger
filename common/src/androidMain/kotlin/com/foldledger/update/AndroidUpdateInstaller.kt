@@ -80,6 +80,8 @@ object AndroidUpdateInstaller {
             if (!canInstallUnknownApps(context)) {
                 return@withContext Result.failure(IllegalStateException("需要开启「安装未知应用」权限"))
             }
+            // 手动下载优先：让自动预下载让出目标文件
+            com.foldledger.data.update.UpdateAgent.pauseAuto()
             val file = manager.downloadAndVerify(updateDir(context), onProgress)
             // 系统安装界面须在主线程拉起
             withContext(Dispatchers.Main) {

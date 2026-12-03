@@ -21,6 +21,14 @@ object AddTxnUiState {
     /** 连续记账：保存后不关闭弹层，保留分类/日期/项目，只清空金额与备注 */
     var continuous by mutableStateOf(false)
 
+    /**
+     * v16.15：记账浮层是否正开着（含编辑旧流水）。
+     *
+     * 自动更新的「更新已就绪」提醒用它找适当时机 —— 用户正在输金额时弹安装提示
+     * 是纯打扰，等浮层关了再弹。
+     */
+    var editing by mutableStateOf(false)
+
     /** 本次连续记账已经存了几笔（数字键盘上方按钮上做回执） */
     var savedCount by mutableIntStateOf(0)
 

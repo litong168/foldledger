@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,6 +125,12 @@ fun AddTxnOverlay(
         factory = AddTxnViewModel.factory(ledgerId)
     )
     var datePickerOpen by remember { mutableStateOf(false) }
+
+    // v16.15：记账浮层开着时不弹「更新已就绪」提醒（UpdateAgent 的适当时机判据）
+    DisposableEffect(Unit) {
+        AddTxnUiState.editing = true
+        onDispose { AddTxnUiState.editing = false }
+    }
 
     // 每打开一次记账弹层，把连续记账的笔数归零（开关本身保留，属于会话偏好）
     LaunchedEffect(Unit) { AddTxnUiState.resetSession() }
