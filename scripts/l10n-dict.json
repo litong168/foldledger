@@ -798,5 +798,16 @@
   "数据来自更新版本": "This data is from a newer version",
   "这份账本已被更高版本的滴水记账打开过，当前版本太旧，无法读取。": "This ledger was opened by a newer version of Drip Ledger; the current version is too old to read it.",
   "数据没有丢失，仍完整保存在本机。请安装最新版本后再打开。": "Your data is not lost — it is still intact on this device. Please install the latest version and try again.",
-  "退出": "Quit"
+  "退出": "Quit",
+  "微信 / 支付宝 / 随手记 / 鲨鱼记账导出的 Excel 或 CSV": "Excel or CSV exported from WeChat / Alipay / Shoujiji / Shayu",
+  "微信 / 支付宝 / 随手记 / 鲨鱼记账导出的 Excel 或 CSV，一键变流水": "Turn Excel/CSV from WeChat / Alipay / Shoujiji / Shayu into records in one tap",
+  "认不出这份账单。支持微信/支付宝/随手记/鲨鱼记账导出的 Excel(.xlsx) 或 CSV。": "Unrecognized file. Supports Excel (.xlsx) or CSV exported from WeChat / Alipay / Shoujiji / Shayu.",
+  "选择账单文件（可多选）": "Select bill files (multiple allowed)",
+  "一次选多份文件时，只支持鲨鱼记账按账本导出的 CSV。": "When selecting multiple files, only Shayu per-ledger CSV exports are supported.",
+  "这份鲨鱼记账导出文件缺少必要的列：": "This Shayu export is missing required columns: ",
+  "鲨鱼记账导出 · ": "Shayu export · ",
+  "账本：": "Ledgers: ",
+  "将新建账本：": "New ledgers to create: ",
+  "从鲨鱼记账导入": "Imported from Shayu",
+  "文件里没找到可导入的流水。": "No importable records found in the file."
 }

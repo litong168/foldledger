@@ -38,6 +38,7 @@ import com.foldledger.ui.theme.LocalDirectionColors
 import com.foldledger.ui.theme.Layout
 import com.foldledger.ui.theme.glassChip
 import com.foldledger.ui.vm.BillImportViewModel
+import com.foldledger.util.BillImportFile
 import com.foldledger.util.DateExt
 import com.foldledger.util.Money
 import com.foldledger.ui.l10n.t
@@ -45,11 +46,12 @@ import com.foldledger.ui.l10n.t
 /**
  * 账单文件选择器（平台槽）：返回一个「打开文件选择」的动作。
  *
- * Android：SAF OpenDocument（带账单 MIME 过滤）；桌面：JFileChooser。
+ * Android：SAF OpenMultipleDocuments（带账单 MIME 过滤）；桌面：JFileChooser 多选。
  * 选中后回调 文件名 + 完整字节（读取由平台完成，解析在共享 VM 里）。
+ * 多选主要给鲨鱼记账「按账本分别导出」用：一份文件一个账本。
  */
 @Composable
-expect fun rememberBillFilePicker(onPicked: (name: String, bytes: ByteArray) -> Unit): () -> Unit
+expect fun rememberBillFilePicker(onPicked: (files: List<BillImportFile>) -> Unit): () -> Unit
 
 /**
  * 账单导入（v9.1）。
@@ -74,12 +76,12 @@ fun BillImportScreen(
     // 每次进入都从空白开始（选文件 → 预览 → 导入）。
     LaunchedEffect(Unit) { vm.reset() }
 
-    val pick = rememberBillFilePicker { name, bytes -> vm.load(name, bytes) }
+    val pick = rememberBillFilePicker { files -> vm.load(files) }
 
     AdaptiveScaffold(
         env = env,
         title = t("导入账单"),
-        subtitle = t("微信 / 支付宝 / 随手记导出的 Excel 或 CSV"),
+        subtitle = t("微信 / 支付宝 / 随手记 / 鲨鱼记账导出的 Excel 或 CSV"),
         onBack = onBack,
         showNavigation = false
     ) { padding ->
@@ -96,7 +98,7 @@ fun BillImportScreen(
 
                 is BillImportViewModel.State.Ready -> ReadyPane(
                     preview = s.preview,
-                    onImport = { vm.import() },
+                    onImport = { if (s.preview.isShayu) vm.importShayu() else vm.import() },
                     side = Layout.sidePadding(env.widthDp)
                 )
 
@@ -106,6 +108,7 @@ fun BillImportScreen(
                     newCategories = s.newCategories,
                     newAccounts = s.newAccounts,
                     newProjects = s.newProjects,
+                    newLedgers = s.newLedgers,
                     onClose = onBack
                 )
             }
@@ -128,14 +131,16 @@ private fun IdlePane(onPick: () -> Unit) {
             title = t("把账单文件变成流水"),
             subtitle = "微信「我 › 服务 › 钱包 › 账单 › 常见问题 › 下载账单」导出 Excel；\n" +
                 "支付宝「我的 › 账单 › 右上角 › 开具交易流水证明」导出 CSV；\n" +
-                "随手记「数据管理 › 导出全部数据 › CSV」。"
+                "随手记「数据管理 › 导出全部数据 › CSV」；\n" +
+                "鲨鱼记账「我的 › 设置 › 导出数据 › CSV」。"
         )
         Spacer(Modifier.height(8.dp))
-        PrimaryButton(t("选择账单文件"), onPick)
+        PrimaryButton(t("选择账单文件（可多选）"), onPick)
         Spacer(Modifier.height(16.dp))
         Text(
             "全程本机解析，文件不会上传。\n" +
                 "随手记的分类、账户、项目会一并带过来，卡对卡转账合并成一条转账记录；\n" +
+                "鲨鱼记账可以一次选多份分账本导出的 CSV，自动建立同名账本；\n" +
                 "退款、已关闭的记录会自动跳过，重复的流水也不会重复导入。",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -166,12 +171,31 @@ private fun ReadyPane(
         item {
             SectionCard(
                 title = t("解析完成"),
-                subtitle = (if (preview.isSsBook) t("随手记导出 · ") else "") + preview.fileName
+                subtitle = (when {
+                    preview.isShayu -> t("鲨鱼记账导出 · ")
+                    preview.isSsBook -> t("随手记导出 · ")
+                    else -> ""
+                }) + preview.fileName
             ) {
                 Row {
                     Stat(Modifier.weight(1f), t("可导入"), "${preview.items.size} 笔")
                     Stat(Modifier.weight(1f), t("支出"), Money.format(preview.expenseCents), dc.expense)
                     Stat(Modifier.weight(1f), t("收入"), Money.format(preview.incomeCents), dc.income)
+                }
+                if (preview.isShayu) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        buildString {
+                            append(t("账本：") + preview.groups.joinToString("、") {
+                                it.ledgerName ?: t("当前账本")
+                            })
+                            if (preview.newLedgers.isNotEmpty()) {
+                                append("\n" + t("将新建账本：") + preview.newLedgers.joinToString("、"))
+                            }
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 if (preview.transferCount > 0) {
                     Spacer(Modifier.height(8.dp))
@@ -297,6 +321,7 @@ private fun DonePane(
     newCategories: Int,
     newAccounts: Int,
     newProjects: Int,
+    newLedgers: Int = 0,
     onClose: () -> Unit
 ) {
     Column(
@@ -316,13 +341,14 @@ private fun DonePane(
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (newCategories > 0 || newAccounts > 0 || newProjects > 0) {
+        if (newCategories > 0 || newAccounts > 0 || newProjects > 0 || newLedgers > 0) {
             Spacer(Modifier.height(4.dp))
             Text(
                 buildString {
                     append("顺带新建 ")
                     append(
                         buildList {
+                            if (newLedgers > 0) add("$newLedgers 个账本")
                             if (newCategories > 0) add("$newCategories 个分类")
                             if (newAccounts > 0) add("$newAccounts 个账户")
                             if (newProjects > 0) add("$newProjects 个项目")

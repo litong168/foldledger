@@ -263,7 +263,7 @@ fun SettingsScreen(
                         Text(t("导入账单"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            t("微信 / 支付宝导出的 Excel 或 CSV，一键变流水"),
+                            t("微信 / 支付宝 / 随手记 / 鲨鱼记账导出的 Excel 或 CSV，一键变流水"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

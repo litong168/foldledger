@@ -252,7 +252,7 @@ private fun ToolsCard(
         DesktopToolRow(
             emoji = "📥",
             title = t("导入账单"),
-            subtitle = t("微信 / 支付宝导出的 Excel 或 CSV"),
+            subtitle = t("微信 / 支付宝 / 随手记 / 鲨鱼记账导出的 Excel 或 CSV"),
             onClick = { onOpenBillImport(settings.lastLedgerId) }
         )
     }
