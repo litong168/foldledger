@@ -350,9 +350,11 @@ private fun TxnRow(
             // buildString + extraSummary，滚动长列表时是纯浪费
             val sub = remember(
                 txn.id, txn.categoryName, txn.note, txn.occurredAt, txn.extraJson,
-                projectName, accountName, sceneKey, txn.direction, txn.tagsJson
+                projectName, accountName, sceneKey, txn.direction, txn.tagsJson, txn.photosJson
             ) {
                 buildString {
+                // v16.11：有收据的标一下，报销核对时不用逐笔点开
+                if (txn.photosJson.isNotBlank()) append("📷 ")
                 // v16.11：标签紧跟在备注前，一眼能看出这笔归在哪类事上
                 Tags.decode(txn.tagsJson).forEach { tag ->
                     append("#$tag ")

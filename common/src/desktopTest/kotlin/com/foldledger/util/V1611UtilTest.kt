@@ -200,4 +200,24 @@ class V1611UtilTest {
         )!!
         assertEquals(0.3f, info.limitUsed!!, 0.001f)
     }
+
+    // ---------------- 收据照片（base64 缩略图） ----------------
+
+    @Test
+    fun `收据编解码往返 且最多两张`() {
+        val a = "AAAA"; val b = "BBBB"; val c = "CCCC"
+        val json = Receipts.encode(listOf(a, b, c))
+        assertEquals(listOf(a, b), Receipts.decode(json), "第三张要被截掉")
+        assertEquals("", Receipts.encode(emptyList()))
+        assertEquals(emptyList(), Receipts.decode(""))
+        assertEquals(emptyList(), Receipts.decode("坏数据"))
+    }
+
+    @Test
+    fun `收据不能走标签编码 否则 base64 被截断`() {
+        val b64 = "aGVsbG8gd29ybGQgdGhpcyBpcyBhIGxvbmcgYmFzZTY0IHN0cmluZw=="
+        val viaReceipts = Receipts.encode(listOf(b64))
+        assertEquals(listOf(b64), Receipts.decode(viaReceipts))
+        assertTrue(Tags.decode(Tags.encode(listOf(b64))).first().length < b64.length, "这就是为什么必须分开编码")
+    }
 }

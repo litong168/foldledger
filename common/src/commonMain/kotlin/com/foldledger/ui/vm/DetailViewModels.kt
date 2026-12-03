@@ -35,6 +35,7 @@ import com.foldledger.util.IconRef
 import com.foldledger.util.LedgerRhythm
 import com.foldledger.platform.deleteIconFile
 import com.foldledger.util.Money
+import com.foldledger.util.Receipts
 import com.foldledger.util.ReimburseAging
 import com.foldledger.util.SsBookMapper
 import com.foldledger.util.Tags
@@ -1379,6 +1380,18 @@ class AddTxnViewModel(
         form = form.copy(tags = Tags.normalize(form.tags + add))
     }
 
+    /** v16.11：加一张收据缩略图（最多 [Receipts.MAX_PHOTOS] 张，超了直接忽略） */
+    fun addPhoto(base64: String) {
+        if (base64.isBlank()) return
+        if (form.photos.size >= Receipts.MAX_PHOTOS) return
+        form = form.copy(photos = form.photos + base64)
+    }
+
+    fun removePhoto(index: Int) {
+        if (index !in form.photos.indices) return
+        form = form.copy(photos = form.photos.filterIndexed { i, _ -> i != index })
+    }
+
     /** 已有标签库（按使用频次），给弹层上的快捷芯片用 */
     val tagLibrary: StateFlow<List<String>> =
         repo.transactions(ledgerId)
@@ -1428,7 +1441,7 @@ class AddTxnViewModel(
                 transferAccountId = t.transferAccountId, // v16.9 编辑转账时带出转入账户
                 targetLedgerId = t.ledgerId, // v10.4：编辑时带出原账本，用户可换
                 tags = Tags.decode(t.tagsJson), // v16.11
-                photos = Tags.decode(t.photosJson)
+                photos = Receipts.decode(t.photosJson)
             )
         }
     }
@@ -1546,7 +1559,7 @@ class AddTxnViewModel(
                             // 换了账本，账户都属于原账本 → 转入方也一起清掉
                             transferAccountId = if (newLedgerId != old.ledgerId || !f.isTransfer) 0L else f.transferAccountId,
                             tagsJson = Tags.encode(f.tags),
-                            photosJson = Tags.encode(f.photos)
+                            photosJson = Receipts.encode(f.photos)
                         )
                     )
                 }
@@ -1568,7 +1581,7 @@ class AddTxnViewModel(
                     accountId = if (ledgerChanged) 0L else f.accountId,
                     transferAccountId = if (ledgerChanged || !f.isTransfer) 0L else f.transferAccountId,
                     tagsJson = Tags.encode(f.tags),
-                    photosJson = Tags.encode(f.photos)
+                    photosJson = Receipts.encode(f.photos)
                 )
             }
             // v16.11：分类预算即时反馈 —— 记完这一笔就把「还剩多少」说出来。

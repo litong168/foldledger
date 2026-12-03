@@ -10,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +54,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +93,11 @@ import com.foldledger.ui.vm.AddTxnUiState
 import com.foldledger.ui.vm.AddTxnViewModel
 import com.foldledger.ui.vm.TxnFormState
 import com.foldledger.util.AmountExpr
+import com.foldledger.util.Receipts
 import com.foldledger.util.Tags
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.foldledger.util.DateExt
 import com.foldledger.util.Money
 import com.foldledger.ui.l10n.t
@@ -280,6 +289,8 @@ private fun TxnEditor(
                             onNote = vm::setNote,
             onTagToggle = vm::toggleTag,
             tagLibrary = tagLibrary,
+            onAddPhoto = vm::addPhoto,
+            onRemovePhoto = vm::removePhoto,
                             onBackdate = vm::backdate,
                             onOpenPicker = onOpenDatePicker,
                             scrollable = true,
@@ -343,6 +354,8 @@ private fun TxnEditor(
                             onNote = vm::setNote,
             onTagToggle = vm::toggleTag,
             tagLibrary = tagLibrary,
+            onAddPhoto = vm::addPhoto,
+            onRemovePhoto = vm::removePhoto,
                             onBackdate = vm::backdate,
                             onOpenPicker = onOpenDatePicker,
                             scrollable = true,
@@ -427,6 +440,8 @@ private fun TxnEditor(
                                 onNote = vm::setNote,
             onTagToggle = vm::toggleTag,
             tagLibrary = tagLibrary,
+            onAddPhoto = vm::addPhoto,
+            onRemovePhoto = vm::removePhoto,
                                 onBackdate = vm::backdate,
                                 onOpenPicker = onOpenDatePicker,
                                 scrollable = true,
@@ -589,6 +604,8 @@ private fun TxnStackedBody(
             onNote = vm::setNote,
             onTagToggle = vm::toggleTag,
             tagLibrary = tagLibrary,
+            onAddPhoto = vm::addPhoto,
+            onRemovePhoto = vm::removePhoto,
             onBackdate = vm::backdate,
             onOpenPicker = onOpenDatePicker,
             scrollable = true,
@@ -655,6 +672,8 @@ private fun PickArea(
     onTagToggle: (String) -> Unit = {},
     /** v16.11：常用标签库（按使用频次，最多展示前 6 个） */
     tagLibrary: List<String> = emptyList(),
+    onAddPhoto: (String) -> Unit = {},
+    onRemovePhoto: (Int) -> Unit = {},
     onBackdate: (Int) -> Unit,
     onOpenPicker: () -> Unit,
     scrollable: Boolean,
@@ -665,6 +684,8 @@ private fun PickArea(
     // v16.11 标签输入态：默认收起，点了「＋ 标签」才展开
     var addingTag by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
+    // 照片压缩放后台线程：一张 12MP 图解码+缩放要 100ms 以上，别卡住按键
+    val scope = rememberCoroutineScope()
     // v12.0.1：滚动区的下沿原来是"一刀切"—— 分类第二行会被齐刷刷砍在字中间，
     // 紧贴着下面的「支出金额」，看起来像排版塌了。这里在下沿盖一层几像素的
     // 渐隐，让滚到边界的内容"化"进纸面（不裁字，只淡出）。
@@ -1013,6 +1034,15 @@ private fun PickArea(
             modifier = Modifier.fillMaxWidth()
         )
 
+        // 选图器提到标签行之前：没照片时「📷 收据」并进标签行，
+        // 不额外占一行高度（窄屏弹层的分类区本来就紧）
+        val pickReceipt = rememberReceiptPicker { bytes ->
+            scope.launch {
+                val b64 = withContext(Dispatchers.Default) { encodeReceiptThumb(bytes) }
+                if (b64 == null) AppToastBus.show(t("这张图读不出来，换一张试试")) else onAddPhoto(b64)
+            }
+        }
+
         // v16.11 标签：已选的排在前面（带 ×），后面跟着从历史流水里归纳出的常用标签。
         // 标签库是"归纳"出来的，不是让用户先去建 —— 记账时多一步就是一个放弃的理由。
         Spacer(Modifier.height(8.dp))
@@ -1067,6 +1097,21 @@ private fun PickArea(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
+                // 没照片时收据入口并进这一行 —— 默认不新增行高
+                if (form.photos.isEmpty()) {
+                    Box(
+                        Modifier
+                            .glassChip(shape = RoundedCornerShape(Radius.sm))
+                            .clickableScale(pressedScale = 0.92f) { pickReceipt() }
+                    ) {
+                        Text(
+                            t("📷 收据"),
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
         }
         // 输入框只在点了「＋ 标签」时出现：默认不占地方，也不逼着用户给每笔都打标签
@@ -1102,6 +1147,71 @@ private fun PickArea(
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             )
+        }
+
+        // v16.11 收据：缩略图直接进这笔数据（同步/备份都带得走），不落文件。
+        // 有照片才占一行；最多两张 —— 报销要的是"票 + 明细"，够看单号和金额。
+        if (form.photos.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                form.photos.forEachIndexed { index, b64 ->
+                    Box(Modifier.size(56.dp)) {
+                        val bmp = remember(b64) { decodeReceiptThumb(b64) }
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(Radius.sm))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = t("收据"),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text("🧾", fontSize = 20.sp)
+                            }
+                        }
+                        // 删除按钮做在右上角，20dp 圆点 + 扩大可点区由 pressable 承担
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                                .clickableScale(pressedScale = 0.88f, clipShape = CircleShape) {
+                                    onRemovePhoto(index)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("×", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                if (form.photos.size < Receipts.MAX_PHOTOS) {
+                    Box(
+                        Modifier
+                            .glassChip(shape = RoundedCornerShape(Radius.sm))
+                            .clickableScale(pressedScale = 0.92f) { pickReceipt() }
+                    ) {
+                        Text(
+                            t("📷 收据"),
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(Space.md))
@@ -1664,32 +1774,35 @@ private fun NumberPad(
             }
         }
         Column(Modifier.weight(1f)) {
-            // v16.11：加减键（AA 分摊、小票多件、打车分段）。放在右侧一列，
-            // 与数字区同高，不挤压数字键宽度 —— 手机竖屏下 3 列数字已经是下限。
-            PadKey(
-                label = "＋",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(3.dp),
-                onClick = { onKey("+") },
-                onPressFeedback = { AppHaptics.key() },
-                fontSize = 17
-            )
-            PadKey(
-                label = "－",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(3.dp),
-                onClick = { onKey("-") },
-                onPressFeedback = { AppHaptics.key() },
-                fontSize = 17
-            )
+            // v16.11：加减键（AA 分摊、小票多件、打车分段）。
+            // ⚠️ 两个键并排占一格，而不是各占一格 —— PAD_MIN=148dp 时四格只有 37dp/格，
+            // 低于 48dp 的可点标准；并排后每格回到 ~49dp，宽度也有 50dp。
+            Row(Modifier.weight(1f)) {
+                PadKey(
+                    label = "＋",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(3.dp),
+                    onClick = { onKey("+") },
+                    onPressFeedback = { AppHaptics.key() },
+                    fontSize = 17
+                )
+                PadKey(
+                    label = "－",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(3.dp),
+                    onClick = { onKey("-") },
+                    onPressFeedback = { AppHaptics.key() },
+                    fontSize = 17
+                )
+            }
             PadKey(
                 label = t("清空"),
                 modifier = Modifier
-                    .weight(0.9f)
+                    .weight(1f)
                     .fillMaxWidth()
                     .padding(3.dp),
                 onClick = { onKey("clear") },
@@ -1699,7 +1812,7 @@ private fun NumberPad(
             PadKey(
                 label = t("保存"),
                 modifier = Modifier
-                    .weight(1.1f)
+                    .weight(1f)
                     .fillMaxWidth()
                     .padding(3.dp),
                 // v9.7.1：条件不满足时点「保存」不该有任何副作用

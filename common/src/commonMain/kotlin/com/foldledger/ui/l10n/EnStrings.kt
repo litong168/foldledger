@@ -822,5 +822,9 @@ object EnStrings {
         "今天记一笔，连续就接上了" to "Log one today to pick the streak back up",
         "＋ 标签" to "+ Tag",
         "打几个字，回车添加；多个用逗号分隔" to "Type a tag, Enter to add; separate with commas",
+        "📷 收据" to "📷 Receipt",
+        "收据" to "Receipt",
+        "这张图读不出来，换一张试试" to "This image can't be read, try another one",
+        "图片 (jpg / png / webp)" to "Images (jpg / png / webp)",
     )
 }
