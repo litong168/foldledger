@@ -6,15 +6,18 @@ import com.foldledger.data.db.AppDatabase
 import com.foldledger.data.db.AppDatabase_Impl
 import com.foldledger.data.db.Direction
 import com.foldledger.data.db.LedgerEntity
+import com.foldledger.data.db.ProjectEntity
 import com.foldledger.data.db.TransactionEntity
 import com.foldledger.data.repo.LedgerRepository
 import com.foldledger.data.sync.EntityCodec
 import com.foldledger.data.sync.SyncDeviceHolder
 import com.foldledger.data.sync.SyncEngine
 import com.foldledger.data.sync.SyncIdAllocator
+import com.foldledger.data.sync.SyncStampFloor
 import com.foldledger.data.sync.SyncWatermarks
 import com.foldledger.data.sync.TableNames
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,6 +43,7 @@ class SyncEngineDbTest {
     @Before
     fun setUp() {
         stamps = TestStamps()
+        SyncStampFloor.watermark = 0L
         allocator = SyncIdAllocator()
         dbFile = File.createTempFile("foldledger-engine", ".db")
         db = Room.databaseBuilder(
@@ -53,6 +57,7 @@ class SyncEngineDbTest {
     @After
     fun tearDown() {
         SyncDeviceHolder.deviceId = 0L
+        SyncStampFloor.watermark = 0L
         db.close()
         dbFile.delete()
     }
@@ -110,6 +115,77 @@ class SyncEngineDbTest {
         assertEquals(1, txnRows.size)
         assertEquals(a, txnRows.single().id)
         assertTrue(txnRows.single().deletedAt > 0)
+    }
+
+    @Test
+    fun `水位线超前本机时钟时新建项目仍能上传`() = runBlocking {
+        val lid = newLedger()
+        // 同步刚结束：watermark = max(远端)+1，比本机 now 还大
+        SyncStampFloor.watermark = 50_000L
+        stamps.now = 1_000L
+        val pid = repo.createProject(lid, "新项目")
+
+        val project = repo.projects(lid).first().single { it.id == pid }
+        assertTrue("updatedAt=${project.updatedAt} 必须越过水位线", project.updatedAt > 50_000L)
+
+        val rows = engine.collectOutgoing(SyncWatermarks("projects=50000"))
+            .filter { it.table == TableNames.PROJECTS }
+        assertEquals(pid, rows.single().id)
+    }
+
+    @Test
+    fun `同步进行中新建的项目不会被水位线越过`() = runBlocking {
+        val lid = newLedger()
+        stamps.now = 1_000L
+        repo.createProject(lid, "同步前")
+
+        // collectOutgoing 已经跑完，上传包里没有下面这个项目
+        val before = SyncWatermarks("")
+        val uploaded = engine.collectOutgoing(before)
+
+        stamps.now = 2_000L
+        val duringId = repo.createProject(lid, "同步中")
+        val duringUpdated = repo.projects(lid).first().single { it.id == duringId }.updatedAt
+
+        // 下行带来一个更晚的项目，水位线被推到 5001
+        val after = SyncWatermarks("")
+        engine.applyIncoming(
+            listOf(
+                EntityCodec.projectToRow(
+                    ProjectEntity(
+                        id = 999L, ledgerId = lid, name = "远端项目",
+                        updatedAt = 5_000L, updatedByDeviceId = 9L
+                    )
+                )
+            ),
+            after
+        )
+        assertEquals(5_001L, after.get(TableNames.PROJECTS))
+
+        engine.repairWatermarksAfterApply(before, uploaded, after, stamps.device)
+        assertTrue(
+            "水位线 ${after.get(TableNames.PROJECTS)} 不能越过同步中新建行的 $duringUpdated",
+            after.get(TableNames.PROJECTS) <= duringUpdated
+        )
+
+        val next = engine.collectOutgoing(after).filter { it.table == TableNames.PROJECTS }
+        assertTrue("同步中新建的项目必须还能被下一轮收走", next.any { it.id == duringId })
+    }
+
+    @Test
+    fun `服务端回传本机刚上传的行不会推进下行水位线`() = runBlocking {
+        val lid = newLedger()
+        stamps.now = 1_000L
+        val pid = repo.createProject(lid, "本机项目")
+        val echo: com.foldledger.data.sync.SyncRow = engine.collectOutgoing(SyncWatermarks(""))
+            .single { row: com.foldledger.data.sync.SyncRow ->
+                row.table == TableNames.PROJECTS && row.id == pid
+            }
+
+        val seen = SyncWatermarks("")
+        val stats = engine.applyIncoming(listOf(echo), seen, stamps.device)
+        assertEquals(1, stats.skipped)
+        assertEquals("自己的回传不能顶高下行水位线", 0L, seen.get(TableNames.PROJECTS))
     }
 
     // ---------------- 应用 ----------------

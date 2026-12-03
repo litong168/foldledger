@@ -49,14 +49,20 @@ class SyncManager(
     private val _state = MutableStateFlow(SyncUiState())
     val state: StateFlow<SyncUiState> = _state
 
-    private var watermarks = SyncWatermarks("")
+    /** 上行：本机已成功传到服务端的行（collectOutgoing 用） */
+    private var sentWatermarks = SyncWatermarks("")
+    /** 下行：已从其它设备拉到的行（请求 watermarks / applyIncoming 用） */
+    private var seenWatermarks = SyncWatermarks("")
     private var http: SyncHttp? = null
     private var autoJob: Job? = null
 
     /** 启动时从 prefs 恢复同步状态（ServiceLocator.init 后调用一次） */
     suspend fun initFromPrefs() {
         val s = prefs.settings.first()
-        watermarks = SyncWatermarks(s.syncWatermarks)
+        sentWatermarks = SyncWatermarks(s.syncWatermarks)
+        seenWatermarks = SyncWatermarks(s.syncSeenWatermarks)
+        SyncStampFloor.watermark =
+            maxOf(sentWatermarks.maxWatermark(), seenWatermarks.maxWatermark())
         _state.update { it.copy(history = SyncLogStore.decode(s.syncLog)) }
         SyncDeviceHolder.deviceId = s.syncDeviceId
         SyncOffsetHolder.offsetMs = s.syncClockOffsetMs
@@ -169,6 +175,11 @@ class SyncManager(
         runCatching { prefs.setSyncLog(SyncLogStore.encode(next)) }
     }
 
+    /** 上行成功：把这些行从「待上传」里划掉（下行 seen 不参与，两者互不影响） */
+    private fun advanceSent(rows: List<SyncRow>) {
+        for (r in rows) sentWatermarks.advance(r.table, r.updatedAt + 1L)
+    }
+
     /** 一次完整同步：收集增量 → 上传 → 合并下行 → 持久化水位线 */
     suspend fun syncNow(trigger: String = "手动") {
         val http = http ?: run {
@@ -187,19 +198,27 @@ class SyncManager(
         _state.update { it.copy(syncing = true, lastError = null) }
         val started = System.currentTimeMillis()
         try {
-            val outgoing = engine.collectOutgoing(watermarks)
-            val resp = http.sync(deviceId, watermarks, outgoing, _state.value.syncToken)
+            // 同步前的上行水位线快照：repair 要靠它找出「HTTP 往返期间新建、没进本次上传包」的行
+            val beforeSent = SyncWatermarks(sentWatermarks.toRawString())
+            val outgoing = engine.collectOutgoing(sentWatermarks)
+            val resp = http.sync(deviceId, seenWatermarks, outgoing, _state.value.syncToken)
             // 时钟漂移校正：以服务端时间为准，写路径打戳自动对齐
             SyncOffsetHolder.offsetMs = resp.serverTime - System.currentTimeMillis()
             prefs.setSyncClockOffset(SyncOffsetHolder.offsetMs)
 
             if (resp.rows.isNotEmpty()) {
-                val stats = engine.applyIncoming(resp.rows, watermarks)
+                // 下行只推进 seen；本机上传的回声在引擎里被跳过，不会顶高 seen
+                val stats = engine.applyIncoming(resp.rows, seenWatermarks, deviceId)
                 // v16.4.1：下行可能写进「本设备前缀」的行（重装后服务端分回同一 deviceId、
                 // 或从备份恢复），此时 id 分配器的进程内计数已经落后于库 —— 置脏，
                 // 下一次分配重新按本设备区间取 max，避免又撞主键。
                 repo.idAllocator.invalidate()
-                prefs.setSyncWatermarks(watermarks.toRawString())
+                advanceSent(outgoing)
+                engine.repairWatermarksAfterApply(beforeSent, outgoing, sentWatermarks, deviceId)
+                SyncStampFloor.watermark =
+                    maxOf(sentWatermarks.maxWatermark(), seenWatermarks.maxWatermark())
+                prefs.setSyncWatermarks(sentWatermarks.toRawString())
+                prefs.setSyncSeenWatermarks(seenWatermarks.toRawString())
                 _state.update {
                     it.copy(
                         syncing = false,
@@ -210,7 +229,12 @@ class SyncManager(
                 }
                 record(trigger, ok = true, up = outgoing.size, down = resp.rows.size, stats = stats, started = started)
             } else {
-                prefs.setSyncWatermarks(watermarks.toRawString())
+                advanceSent(outgoing)
+                engine.repairWatermarksAfterApply(beforeSent, outgoing, sentWatermarks, deviceId)
+                SyncStampFloor.watermark =
+                    maxOf(sentWatermarks.maxWatermark(), seenWatermarks.maxWatermark())
+                prefs.setSyncWatermarks(sentWatermarks.toRawString())
+                prefs.setSyncSeenWatermarks(seenWatermarks.toRawString())
                 _state.update {
                     it.copy(
                         syncing = false,
@@ -237,8 +261,10 @@ class SyncManager(
         prefs.setSyncWatermarks("")
         SyncDeviceHolder.deviceId = 0L
         SyncOffsetHolder.offsetMs = 0L
+        SyncStampFloor.watermark = 0L
         repo.idAllocator.enabled = false
-        watermarks = SyncWatermarks("")
+        sentWatermarks = SyncWatermarks("")
+        seenWatermarks = SyncWatermarks("")
         scheduleBackgroundSync(false)
         // 换服务器后旧记录没有参考价值，且容易让人误以为"现在还是这些错误"
         _state.update { it.copy(history = emptyList()) }

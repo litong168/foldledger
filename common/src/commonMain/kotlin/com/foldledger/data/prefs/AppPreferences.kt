@@ -101,8 +101,14 @@ data class AppSettings(
     val syncDeviceId: Long = 0L,
     /** 时钟偏差校正：serverTime - localTime（毫秒），客户端用它对齐 LWW 时间戳 */
     val syncClockOffsetMs: Long = 0L,
-    /** 各表同步水位线（引擎内部格式 "表名=毫秒" 换行分隔；空 = 从未同步） */
+    /** 各表**上行**水位线（本机已成功上传到哪儿；格式 "表名=毫秒"） */
     val syncWatermarks: String = "",
+    /**
+     * 各表**下行**水位线（已从其它设备拉到哪儿）。
+     * 与上行分开是 v16.10.1 的修复：同一根水位线时，本机刚上传的行会被服务端回传，
+     * 把水位线推到自己新时间戳，从而跳过其它设备更早、但本机还没拉过的行。
+     */
+    val syncSeenWatermarks: String = "",
     /** 服务端访问令牌（对应 sync-server 的 --token；空 = 服务端未启用门禁） */
     val syncToken: String = "",
     /** 自动同步（App 运行期间每 5 分钟一次） */
@@ -180,6 +186,7 @@ class AppPreferences(private val dataStore: DataStore<Preferences>) {
         val SYNC_DEVICE_ID = longPreferencesKey("sync_device_id")
         val SYNC_CLOCK_OFFSET = longPreferencesKey("sync_clock_offset_ms")
         val SYNC_WATERMARKS = stringPreferencesKey("sync_watermarks")
+        val SYNC_SEEN_WATERMARKS = stringPreferencesKey("sync_seen_watermarks")
         val SYNC_TOKEN = stringPreferencesKey("sync_token")
         val SYNC_AUTO = booleanPreferencesKey("sync_auto")
         val SYNC_LOG = stringPreferencesKey("sync_log")
@@ -227,6 +234,7 @@ class AppPreferences(private val dataStore: DataStore<Preferences>) {
             syncDeviceId = p[Keys.SYNC_DEVICE_ID] ?: 0L,
             syncClockOffsetMs = p[Keys.SYNC_CLOCK_OFFSET] ?: 0L,
             syncWatermarks = p[Keys.SYNC_WATERMARKS] ?: "",
+            syncSeenWatermarks = p[Keys.SYNC_SEEN_WATERMARKS] ?: "",
             syncToken = p[Keys.SYNC_TOKEN] ?: "",
             syncAutoSync = p[Keys.SYNC_AUTO] ?: false,
             syncLog = p[Keys.SYNC_LOG] ?: "",
@@ -357,6 +365,9 @@ class AppPreferences(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setSyncWatermarks(serialized: String) =
         dataStore.edit { it[Keys.SYNC_WATERMARKS] = serialized }
+
+    suspend fun setSyncSeenWatermarks(serialized: String) =
+        dataStore.edit { it[Keys.SYNC_SEEN_WATERMARKS] = serialized }
 
     suspend fun setSyncToken(v: String) =
         dataStore.edit { it[Keys.SYNC_TOKEN] = v.trim() }

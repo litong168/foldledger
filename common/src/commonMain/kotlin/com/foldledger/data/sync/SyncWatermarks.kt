@@ -42,5 +42,8 @@ class SyncWatermarks(raw: String = "") {
         map.entries.sortedBy { it.key }
             .joinToString("\n") { "${it.key}=${it.value}" }
 
+    /** 所有表里最靠前的水位线，用于刷新 [SyncStampFloor] */
+    fun maxWatermark(): Long = map.values.maxOrNull() ?: 0L
+
     fun isEmpty(): Boolean = map.isEmpty()
 }

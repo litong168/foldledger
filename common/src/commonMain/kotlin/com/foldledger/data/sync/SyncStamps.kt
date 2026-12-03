@@ -37,3 +37,19 @@ object SyncOffsetHolder {
     @Volatile
     var offsetMs: Long = 0L
 }
+
+/**
+ * 打戳地板（v16.10.1）。
+ *
+ * 水位线 = 已见行 max(updatedAt) + 1，它可能比本机 `now()` 还大 ——
+ * 网络往返、服务端时钟略快、同步刚结束时都会出现这种几毫秒到几秒的差。
+ * 如果紧接着新建一行，`updatedAt` 落在水位线之下，`collectOutgoing` 就永远
+ * 收不到它（增量条件是 `updatedAt >= watermark`），表现为「新建的项目同步不出去」。
+ *
+ * 所以所有写路径的 `updatedAt` 至少取 `水位线 + 1`，只进不退。
+ * 由 SyncManager 在每次同步/启动恢复时刷新，resetIdentity 时清零。
+ */
+object SyncStampFloor {
+    @Volatile
+    var watermark: Long = 0L
+}

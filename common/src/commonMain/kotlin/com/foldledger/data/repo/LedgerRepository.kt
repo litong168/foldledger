@@ -22,6 +22,7 @@ import com.foldledger.data.db.ReimburseState
 import com.foldledger.data.db.RecurringEntity
 import com.foldledger.data.db.TransactionEntity
 import com.foldledger.data.sync.SyncIdAllocator
+import com.foldledger.data.sync.SyncStampFloor
 import com.foldledger.data.sync.SyncStampProvider
 import com.foldledger.data.sync.SystemSyncStampProvider
 import com.foldledger.data.sync.TableNames
@@ -58,7 +59,12 @@ class LedgerRepository(
     private val recurringDao = db.recurringDao()
     private val goalDao = db.goalDao()
 
-    private fun now() = stamps.nowMillis()
+    /**
+     * 打戳必须**严格大于**当前同步水位线，否则这一行永远不会被 `collectOutgoing` 收走
+     * （增量条件 `updatedAt >= watermark`）。网络往返/时钟抖动会让水位线短暂超前本机时间，
+     * 这里用 [SyncStampFloor] 兜底，只进不退。
+     */
+    private fun now() = maxOf(stamps.nowMillis(), SyncStampFloor.watermark + 1L)
     private fun device() = stamps.deviceId()
 
     // M4.3：统一 id 空间（未启用同步时返回 0 → Room 自增，行为与老版本一致）

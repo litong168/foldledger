@@ -61,12 +61,45 @@ class SyncEngine(private val db: AppDatabase) {
     }
 
     /**
+     * 修「同步进行中新建的行被水位线越过」的漏洞（v16.10.1）。
+     *
+     * 一次同步是：collectOutgoing → HTTP → applyIncoming。如果用户在 HTTP 往返期间
+     * 新建了一个项目/流水，它不在 [uploaded] 里；而 [after] 会按远端行把水位线推到
+     * max+1，这条新行下一轮就永远满足不了 `updatedAt >= watermark`。
+     *
+     * 修法：再按**同步前**的水位线收集一次，把「本设备产生、但不在本次上传包里」的行
+     * 找出来，把对应表的水位线压回到这些行里最早的 updatedAt。下一轮会重新上传它们
+     * （LWW 幂等，重复上传无害）。
+     */
+    suspend fun repairWatermarksAfterApply(
+        before: SyncWatermarks,
+        uploaded: List<SyncRow>,
+        after: SyncWatermarks,
+        localDeviceId: Long
+    ) {
+        if (localDeviceId <= 0L) return
+        val uploadedKeys = uploaded.mapTo(HashSet()) { it.table to it.id }
+        val leftovers = collectOutgoing(before).filter {
+            it.updatedByDeviceId == localDeviceId && (it.table to it.id) !in uploadedKeys
+        }
+        for (row in leftovers) {
+            val cur = after.get(row.table)
+            if (row.updatedAt < cur) after.set(row.table, row.updatedAt)
+        }
+    }
+
+    /**
      * 应用远端增量：按依赖表序 LWW 合并，成功后推进水位线。
      *
      * 防御性过滤：ledgers 行的 `sceneKey=="auto"` 直接丢；其余表行若挂在
      * auto 账本下（含其墓碑）也丢 —— 正常流程两端都过滤，这里兜底防旧版本/服务器异常。
      */
-    suspend fun applyIncoming(rows: List<SyncRow>, watermarks: SyncWatermarks): SyncApplyStats {
+    suspend fun applyIncoming(
+        rows: List<SyncRow>,
+        watermarks: SyncWatermarks,
+        /** 本机设备 id：服务端会把它刚上传的行原样回传，这些回声不能推进下行水位线 */
+        localDeviceId: Long = 0L
+    ): SyncApplyStats {
         val autoIds = ledgerDao.autoLedgerIds().toSet()
         var inserted = 0
         var updated = 0
@@ -83,6 +116,12 @@ class SyncEngine(private val db: AppDatabase) {
                 if (!passesAutoFilter(r, autoIds)) {
                     skipped++
                     watermarks.advance(table, r.updatedAt + 1L)
+                    continue
+                }
+                // 自己刚上传的行被服务端回传：本地已经有了，不落库、不推进下行水位线。
+                // 推进了就正好跳过其它设备更早、本机还没拉过的行（v16.10.1 的实际故障）。
+                if (localDeviceId > 0L && r.updatedByDeviceId == localDeviceId) {
+                    skipped++
                     continue
                 }
                 when (table) {
